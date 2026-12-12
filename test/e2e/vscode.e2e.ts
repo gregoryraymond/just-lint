@@ -144,7 +144,14 @@ test("just-lint in VS Code", { timeout: 600_000 }, async (t) => {
   await t.test("just-shellcheck's findings show on their recipes", () =>
     step("lint", async () => {
       await view.locator('.recipe[data-key$="#check"] .panel-head .status-warning').waitFor({ timeout: 60_000 });
-      await view.locator('.recipe[data-key$="#build"] .panel-head .status-ok').waitFor();
+      await view
+        .locator('.recipe[data-key$="#build"] .panel-head .status-ok')
+        .waitFor()
+        .catch(async (e) => {
+          const plugins = await view.locator(".plugins").innerText().catch(() => "");
+          const status = await view.locator('.recipe[data-key$="#build"] .panel-head .status').getAttribute("title").catch(() => "");
+          throw new Error(`${e}\nplugins: ${plugins}\nbuild: ${status}`);
+        });
       await view.locator(".plugin-ready").filter({ hasText: "ShellCheck" }).waitFor();
       await view.locator('.recipe[data-key$="#check"] .panel-head').click();
       await view.locator('.recipe[data-key$="#check"] .diag').filter({ hasText: "SC3014" }).waitFor();

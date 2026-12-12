@@ -44,11 +44,22 @@ export class Plugins implements vscode.Disposable {
       s.status = { state: "ready", summary: "installed" };
       return;
     }
-    try {
-      const result = await vscode.commands.executeCommand<unknown>(s.plugin.commands.status);
-      s.status = isStatus(result) ? result : { state: "missing", summary: "did not report its status" };
-    } catch (e) {
-      s.status = { state: "missing", summary: `could not ask for its status: ${e}` };
+    // Start the plugin's extension first: until it has, its commands do not exist.
+    await Promise.resolve(vscode.extensions.getExtension(s.plugin.extension)?.activate()).catch(() => undefined);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const result = await vscode.commands.executeCommand<unknown>(s.plugin.commands.status);
+        s.status = isStatus(result) ? result : { state: "missing", summary: "did not report its status" };
+        return;
+      } catch (e) {
+        // Once more after a moment: an extension can still be starting.
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 1500));
+          continue;
+        }
+        s.status = { state: "missing", summary: `could not ask for its status: ${e}` };
+        return;
+      }
     }
   }
 
