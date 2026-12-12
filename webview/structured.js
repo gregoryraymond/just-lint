@@ -359,7 +359,7 @@ const nonce = document.currentScript ? /** @type {HTMLScriptElement} */ (documen
       statusIcon(s.status, s.file ? statusTitle(s.status, s.counts, "Not every recipe here is linted") : "File not found"),
       icon(s.kind === "module" ? "package" : "file-symlink-file", "kind"),
       h("span", { class: "name" }, s.kind === "module" ? s.title : `import ${s.title}`),
-      s.kind === "module" ? h("span", { class: "muted" }, `just ${s.path.join(" ")} …`) : null,
+      s.kind === "module" ? h("span", { class: "muted hint" }, `just ${s.path.join(" ")} …`) : null,
       h("span", { class: "muted subtitle" }, s.subtitle),
       s.file && unsaved.includes(s.file) ? h("span", { class: "chip dirty", title: "Saved when you save the justfile" }, "unsaved") : null,
       s.doc ? h("span", { class: "doc" }, s.doc) : h("span", { class: "doc" }),
@@ -367,7 +367,7 @@ const nonce = document.currentScript ? /** @type {HTMLScriptElement} */ (documen
         "span",
         { class: "panel-actions" },
         s.counts.errors + s.counts.warnings ? h("span", { class: "muted counts" }, countsText(s.counts)) : null,
-        h("span", { class: "chip" }, plural(countRecipes(s), "recipe")),
+        h("span", { class: "chip recipes" }, plural(countRecipes(s), "recipe")),
         s.file ? button("", "add", `New recipe in ${s.subtitle}`, () => post({ type: "newRecipe", file: s.file })) : null,
         s.file
           ? button("Open file", "go-to-file", `Open ${s.subtitle}`, () => post({ type: "goto", file: s.file }))
@@ -464,7 +464,7 @@ const nonce = document.currentScript ? /** @type {HTMLScriptElement} */ (documen
     const active = mode === m;
     return h(
       "button",
-      { class: `seg${active ? " active" : ""}`, title, "aria-pressed": String(active), disabled: active, onclick: () => setMode(m) },
+      { class: `seg${active ? " active" : ""}`, title, "aria-label": label, "aria-pressed": String(active), disabled: active, onclick: () => setMode(m) },
       icon(iconName),
       h("span", {}, label),
     );

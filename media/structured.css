@@ -296,13 +296,42 @@ button.chip:hover {
   font-weight: 600;
 }
 
+/* Heads stay on one line: the name and the buttons keep their size, and
+   the secondary text gives way first, ending in an ellipsis. */
+.panel-head > *,
+.section-head > * {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.panel-head > .name,
+.section-head > .name {
+  flex-shrink: 1;
+  min-width: 3ch;
+  max-width: max-content;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.panel-head > .signature,
+.panel-head > .aliases,
+.section-head > .hint,
+.section-head > .subtitle {
+  flex-shrink: 100;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .signature {
   font-family: var(--vscode-editor-font-family);
   color: var(--muted);
 }
 
+.panel-head > .doc,
+.section-head > .doc,
 .doc {
-  flex: 1;
+  flex: 1 1000;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -315,6 +344,38 @@ button.chip:hover {
   align-items: center;
   gap: 0.15rem;
   margin-left: auto;
+}
+
+/* Narrow views (the webview is as wide as its editor group): icon-only buttons (the tooltip keeps the label) and fewer
+   details, so nothing scrolls sideways. */
+@media (max-width: 560px) {
+  .toolbar .tools .btn:not(.primary) > span:not(.codicon),
+  .panel-actions .btn:not(.primary) > span:not(.codicon) {
+    display: none;
+  }
+  .toolbar .tools .btn:not(.primary),
+  .panel-actions .btn:not(.primary) {
+    padding: 0.15rem 0.25rem;
+  }
+  .section-head > .hint,
+  .panel-head > .aliases,
+  .panel-actions .recipes {
+    display: none;
+  }
+}
+
+@media (max-width: 380px) {
+  .seg > span:not(.codicon) {
+    display: none;
+  }
+  .panel-head > .signature,
+  .panel-head > .chip.lang,
+  .panel-head > .chip.group,
+  .section-head > .subtitle,
+  .section-head > .kind,
+  .panel-actions .counts {
+    display: none;
+  }
 }
 
 .panel-actions .counts {

@@ -198,6 +198,14 @@ npm test          # compiles, then runs the tests (some run real `just`)
 npx vsce package  # builds just-lint-<version>.vsix
 ```
 
+`npm test` includes browser tests for the structured view
+(`test/webview.test.ts`). They load the real webview in headless Chromium
+with a stand-in for the extension, then type, click, re-render and resize it:
+edits and cursors surviving crossed renders, every button's message, the
+keyboard, reloads, and layouts from 320px to 900px wide. Chromium comes from
+Playwright's cache or a system Chrome; point `CHROMIUM_PATH` at another one.
+Without a browser they are skipped, unless `JUST_LINT_REQUIRE_BROWSER=1`.
+
 `npm run test:e2e` runs the end-to-end test. It downloads VS Code, loads
 just-lint and the just-shellcheck extension, and drives them with
 Playwright: it opens a justfile, waits for real just-shellcheck findings,

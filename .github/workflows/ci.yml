@@ -18,9 +18,12 @@ jobs:
         with:
           tool: just
       - run: npm ci --no-audit --no-fund
+      # Includes the structured view's browser tests, in the runner's Chrome.
       - run: npm test
         env:
           JUST_LINT_REQUIRE_JUST: "1"
+          JUST_LINT_REQUIRE_BROWSER: "1"
+          CHROMIUM_PATH: /usr/bin/google-chrome
       - run: npx vsce package --no-dependencies
       - uses: actions/upload-artifact@v4
         with:
