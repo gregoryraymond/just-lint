@@ -12,7 +12,7 @@
   button per recipe and Fix all, modules and imports as sections with
   Open file, and a Raw | Structured toggle. The raw view shows the whole
   file with problems underlined and explained inline, and each recipe's
-  status beside its header. Edit as text opens the text editor.
+  status beside its header. Both views are editable, with VS Code's own undo, save and dirty state.
 - Linter plugins: any extension can lint recipes in its languages by
   declaring `contributes.justLinters`. Each recipe's language is worked out
   as just does (`set shell`, shebangs, `[script]`).

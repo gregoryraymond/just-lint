@@ -1,6 +1,12 @@
 // The structured justfile view. The extension posts a view model
-// (see src/view.ts); this draws it and sends back what the user clicks.
+// (see src/view.ts); this draws it, and sends back what the user clicks and
+// types. Bundled with CodeMirror into media/dist/structured.js.
 // @ts-check
+import { createEditor } from "./editor.js";
+
+// The nonce of this script, for the editor's styles (the page's CSP).
+const nonce = document.currentScript ? /** @type {HTMLScriptElement} */ (document.currentScript).nonce : undefined;
+
 (function () {
   // @ts-ignore: provided by VS Code in webviews.
   const vscode = acquireVsCodeApi();
@@ -115,35 +121,7 @@
     return `Not linted: ${r.linter} is not set up`;
   }
 
-  // ---- code lines with diagnostics ---------------------------------------------------
-
-  const RANK = { error: 3, warning: 2, info: 1, hint: 0 };
-
-  /** A line of code, with its diagnostics' columns underlined. */
-  function codeText(line) {
-    const text = line.text;
-    /** Severity of the strongest diagnostic over each column. */
-    const marks = new Array(text.length).fill(null);
-    for (const d of line.diags) {
-      if (d.startCol === undefined) continue;
-      let from = Math.min(d.startCol, Math.max(text.length - 1, 0));
-      let to = Math.max(d.endCol, from + 1);
-      for (let i = from; i < Math.min(to, text.length); i++) {
-        if (!marks[i] || RANK[d.severity] > RANK[marks[i]]) marks[i] = d.severity;
-      }
-    }
-    const code = h("code", { class: "text" });
-    let i = 0;
-    while (i < text.length) {
-      let j = i;
-      while (j < text.length && marks[j] === marks[i]) j++;
-      const part = text.slice(i, j);
-      code.append(marks[i] ? h("span", { class: `squiggle squiggle-${marks[i]}` }, part) : document.createTextNode(part));
-      i = j;
-    }
-    if (!text.length) code.append(document.createTextNode(" "));
-    return code;
-  }
+  // ---- editable code with diagnostics ---------------------------------------------
 
   const SEVERITY_ICON = { error: "error", warning: "warning", info: "info", hint: "lightbulb" };
 
@@ -152,7 +130,6 @@
     return h(
       "div",
       { class: `diag diag-${d.severity}` },
-      h("span", { class: "gutter" }),
       h(
         "div",
         { class: "diag-body" },
@@ -177,60 +154,100 @@
     );
   }
 
+  /** The diagnostics under one line, shown as a block in the editor. */
+  function diagBlock(diags) {
+    return h("div", { class: "diags" }, diags.map(diagRow));
+  }
+
+  /** A recipe's status beside its header line (raw mode): click for its panel. */
+  function headerIcon(header) {
+    return h(
+      "a",
+      {
+        href: "#",
+        class: `status status-${header.status}`,
+        title: `${header.name}: ${statusTitle(header.status, header.counts, "not linted")}. Show its panel`,
+        onmousedown: (e) => e.preventDefault(),
+        onclick: (e) => {
+          e.preventDefault();
+          openRecipes.add(header.key);
+          setMode("structured");
+          const el = app.querySelector(`[data-key="${CSS.escape(header.key)}"]`);
+          if (el) el.scrollIntoView({ block: "start" });
+        },
+      },
+      icon(STATUS_ICON[header.status]),
+    );
+  }
+
   /**
-   * Lines of code with their diagnostics under them. `headers` (raw mode) puts
-   * each recipe's status beside its header line.
+   * Live editors by key ("raw", a recipe's key, or "top:file:line"), kept
+   * across draws so typing is not interrupted. `pending` counts edits sent but
+   * not yet applied; until they are, and until the document reaches
+   * `minVersion`, the editor keeps its own text.
    */
-  function codeBlock(lines, file, headers) {
-    const block = h("div", { class: `code${headers ? " raw" : ""}` });
-    const byLine = new Map((headers || []).map((x) => [x.line, x]));
-    const own = view && file === view.file;
-    for (const line of lines) {
-      const header = byLine.get(line.n);
-      block.append(
-        h(
-          "div",
-          { class: `line${header ? " header" : ""}`, "data-line": String(line.n) },
-          headers
-            ? h(
-                "span",
-                { class: "mark" },
-                header
-                  ? h(
-                      "a",
-                      {
-                        href: "#",
-                        class: `status status-${header.status}`,
-                        title: `${header.name}: ${statusTitle(header.status, header.counts, "not linted")}. Show its panel`,
-                        onclick: (e) => {
-                          e.preventDefault();
-                          openRecipes.add(header.key);
-                          setMode("structured");
-                          const el = app.querySelector(`[data-key="${CSS.escape(header.key)}"]`);
-                          if (el) el.scrollIntoView({ block: "start" });
-                        },
-                      },
-                      icon(STATUS_ICON[header.status]),
-                    )
-                  : null,
-              )
-            : null,
-          h(
-            "a",
-            {
-              class: "gutter",
-              title: "Edit at this line",
-              href: "#",
-              onclick: (e) => (e.preventDefault(), post(own ? { type: "edit", line: line.n } : { type: "goto", file, line: line.n })),
-            },
-            String(line.n + 1),
-          ),
-          codeText(line),
-        ),
-      );
-      for (const d of line.diags) block.append(diagRow(d));
+  const editors = new Map();
+  let nextId = 1;
+  /** Document versions of the view's files, from the last render. */
+  let versions = {};
+  /** Imported and module files with unsaved edits (saved with the justfile). */
+  let unsaved = [];
+  /** Editors the current draw uses (the rest are destroyed). */
+  let used = new Set();
+
+  /** An editor for `lines` (LineViews) of `file`; `headers` makes it the raw one. */
+  function editorFor(key, file, lines, headers) {
+    const text = lines.map((l) => l.text).join("\n");
+    const info = { first: lines.length ? lines[0].n : 0, lines, headers: headers || [] };
+    used.add(key);
+    let e = editors.get(key);
+    if (e && e.file !== file) {
+      e.ed.destroy();
+      e = undefined;
     }
-    return block;
+    if (!e) {
+      const rec = { id: nextId++, file, first: info.first, pending: 0, minVersion: 0, ed: null };
+      rec.ed = createEditor({
+        text,
+        info,
+        raw: !!headers,
+        nonce,
+        renderDiags: diagBlock,
+        statusIcon: headerIcon,
+        onEdit: (changes) => {
+          rec.pending++;
+          post({ type: "edit", id: rec.id, file, changes });
+        },
+      });
+      editors.set(key, rec);
+      e = rec;
+    } else if (!e.pending && (versions[file] ?? 0) >= e.minVersion) {
+      e.first = info.first;
+      e.ed.update(text, info);
+    }
+    return h("div", { class: `code${headers ? " raw" : ""}` }, e.ed.view.dom);
+  }
+
+  /** Every recipe in the view. */
+  function allRecipes(sc) {
+    return [...sc.recipes, ...sc.sections.flatMap(allRecipes)];
+  }
+
+  /**
+   * A recipe's key is its file and name: when an edit renames it, move its
+   * editor (and open panel) to the recipe that now starts on the same line.
+   */
+  function rekey(v) {
+    const recipes = allRecipes(v);
+    const keys = new Set(recipes.map((r) => r.key));
+    for (const [k, e] of [...editors]) {
+      if (k === "raw" || k.startsWith("top:") || keys.has(k)) continue;
+      const moved = recipes.find((r) => r.file === e.file && r.lines.length && r.lines[0].n === e.first && !editors.has(r.key));
+      if (!moved) continue;
+      editors.delete(k);
+      editors.set(moved.key, e);
+      if (openRecipes.delete(k)) openRecipes.add(moved.key);
+    }
   }
 
   // ---- recipes ------------------------------------------------------------------------
@@ -281,7 +298,7 @@
       if (!r.known) notes.push(h("div", { class: "note" }, icon("info"), " Not in `just --dump` yet: save the file to update its details."));
       if (r.dependencies.length) notes.push(h("div", { class: "muted deps" }, icon("arrow-right"), ` Runs first: ${r.dependencies.join(", ")}`));
       if (r.status === "unknown") notes.push(h("div", { class: "muted" }, icon("circle-large-outline"), ` ${notLinted}.`));
-      panel.append(h("div", { class: "panel-body" }, notes, codeBlock(r.lines, r.file)));
+      panel.append(h("div", { class: "panel-body" }, notes, editorFor(r.key, r.file, r.lines)));
     }
     return panel;
   }
@@ -325,6 +342,7 @@
       h("span", { class: "name" }, s.kind === "module" ? s.title : `import ${s.title}`),
       s.kind === "module" ? h("span", { class: "muted" }, `just ${s.path.join(" ")} …`) : null,
       h("span", { class: "muted subtitle" }, s.subtitle),
+      s.file && unsaved.includes(s.file) ? h("span", { class: "chip dirty", title: "Saved when you save the justfile" }, "unsaved") : null,
       s.doc ? h("span", { class: "doc" }, s.doc) : h("span", { class: "doc" }),
       h(
         "span",
@@ -391,7 +409,13 @@
         statusIcon(v.status, statusTitle(v.status, v.counts, notLinted)),
         h("span", { class: "name" }, v.title),
         v.counts.errors + v.counts.warnings + v.counts.infos ? h("span", { class: "muted" }, countsText(v.counts)) : null,
-        v.dirty ? h("span", { class: "chip dirty", title: "Recipe names, docs and parameters update when you save" }, "unsaved") : null,
+        v.dirty || unsaved.length
+          ? h(
+              "span",
+              { class: "chip dirty", title: "Save to update recipe names, docs and parameters; edited imported and module files are saved with the justfile" },
+              "unsaved",
+            )
+          : null,
       ),
       h(
         "div",
@@ -400,7 +424,7 @@
         mode === "structured" ? button("", "expand-all", "Expand all recipes", expandAll) : null,
         mode === "structured" ? button("", "collapse-all", "Collapse all recipes", collapseAll) : null,
         button("", "refresh", "Reload", () => post({ type: "refresh" })),
-        button("", "edit", "Edit as text", () => post({ type: "edit" })),
+        button("", "go-to-file", "Open in the text editor", () => post({ type: "openText" })),
         h(
           "div",
           { class: "toggle", role: "group", "aria-label": "View" },
@@ -454,38 +478,48 @@
     const v = view;
     const focused = document.activeElement && document.activeElement.closest("[data-key]");
     const focusKey = focused && focused.getAttribute("data-key");
+    const focusEditor = [...editors].find(([, e]) => e.ed.view.hasFocus);
+    used = new Set();
     const body = h("main", {});
     if (v.error) {
       body.append(h("div", { class: "banner error" }, icon("error"), h("span", {}, `just could not read this justfile: ${v.error}`)));
     }
     if (mode === "raw") {
-      body.append(h("div", { class: "panel whole" }, codeBlock(v.raw, v.file, v.headers)));
-      finish(v, body);
-      return;
+      body.append(h("div", { class: "panel whole" }, editorFor("raw", v.file, v.raw, v.headers)));
+    } else {
+      if (v.topLevel.length) {
+        body.append(
+          h(
+            "div",
+            { class: "panel top-level open" },
+            h("div", { class: "panel-head static" }, icon("symbol-variable"), h("span", { class: "name" }, "Outside recipes")),
+            h("div", { class: "panel-body" }, v.topLevel.map((l) => editorFor(`top:${v.file}:${l.n}`, v.file, [l]))),
+          ),
+        );
+      }
+      if (!v.recipes.length && !v.sections.length) {
+        body.append(h("div", { class: "muted empty" }, "No recipes in this justfile."));
+      }
+      body.append(...v.recipes.map(recipePanel), ...v.sections.map(sectionPanel));
     }
-    if (v.topLevel.length) {
-      body.append(h("div", { class: "panel top-level open" }, h("div", { class: "panel-head static" }, icon("symbol-variable"), h("span", { class: "name" }, "Outside recipes")), h("div", { class: "panel-body" }, codeBlock(v.topLevel, v.file))));
+    app.replaceChildren(toolbar(v), pluginBar(v) || "", body);
+    for (const [k, e] of [...editors]) {
+      if (!used.has(k)) {
+        e.ed.destroy();
+        editors.delete(k);
+      }
     }
-    if (!v.recipes.length && !v.sections.length) {
-      body.append(h("div", { class: "muted empty" }, "No recipes in this justfile."));
-    }
-    body.append(...v.recipes.map(recipePanel), ...v.sections.map(sectionPanel));
-    finish(v, body);
-    if (focusKey) {
+    if (focusEditor && editors.get(focusEditor[0]) === focusEditor[1]) {
+      focusEditor[1].ed.view.focus();
+    } else if (focusKey) {
       const el = app.querySelector(`[data-key="${CSS.escape(focusKey)}"] .panel-head`);
       if (el instanceof HTMLElement) el.focus();
     }
-  }
-
-  function finish(v, body) {
-    app.replaceChildren(toolbar(v), pluginBar(v) || "", body);
     if (mode === "raw" && reveal !== null) {
-      const el = app.querySelector(`.code.raw [data-line="${reveal}"]`);
+      const line = reveal;
       reveal = null;
-      if (el) {
-        el.scrollIntoView({ block: "center" });
-        el.classList.add("flash");
-      }
+      const raw = editors.get("raw");
+      if (raw) requestAnimationFrame(() => raw.ed.reveal(line));
     }
   }
 
@@ -494,10 +528,20 @@
     const m = e.data;
     if (m && m.type === "render") {
       view = m.view;
+      versions = m.versions || {};
+      unsaved = m.unsaved || [];
+      rekey(view);
       draw();
       if (first) {
         first = false;
         window.scrollTo(0, scroll[mode]);
+      }
+    } else if (m && m.type === "applied") {
+      for (const e of editors.values()) {
+        if (e.id === m.id) {
+          e.pending = Math.max(0, e.pending - 1);
+          e.minVersion = Math.max(e.minVersion, m.version);
+        }
       }
     } else if (m && m.type === "setMode") {
       setMode(m.mode === "raw" ? "raw" : "structured");

@@ -331,38 +331,31 @@ a:focus-visible {
   background: var(--vscode-editor-background);
 }
 
-/* ---- code ---- */
+/* ---- code (CodeMirror editors) ---- */
 
 .code {
   margin-top: 0.25rem;
-  font-family: var(--vscode-editor-font-family);
-  font-size: var(--vscode-editor-font-size);
-  line-height: 1.5;
-  overflow-x: auto;
 }
 
-.line,
-.diag {
-  display: flex;
+.code .cm-editor {
+  border-radius: 3px;
 }
 
-.gutter {
-  flex: none;
-  width: 3.5em;
-  padding-right: 0.75em;
-  text-align: right;
-  color: var(--vscode-editorLineNumber-foreground);
+.code .cm-editor.cm-focused {
+  box-shadow: 0 0 0 1px var(--vscode-focusBorder);
+}
+
+.code.raw .cm-status-gutter .cm-gutterElement {
+  width: 1.5em;
+  text-align: center;
+}
+
+.code.raw .cm-status-gutter .status {
   text-decoration: none;
 }
 
-a.gutter:hover {
-  color: var(--vscode-editorLineNumber-activeForeground);
-  text-decoration: underline;
-}
-
-.text {
-  white-space: pre;
-  font-family: inherit;
+.panel.whole {
+  padding: 0.25rem 0.5rem 0.5rem 0;
 }
 
 .squiggle {
@@ -385,14 +378,65 @@ a.gutter:hover {
   text-decoration-color: var(--info);
 }
 
+/* Shell highlighting (classHighlighter's tok-* classes). */
+body.vscode-dark .tok-comment,
+body.vscode-high-contrast .tok-comment {
+  color: #6a9955;
+}
+body.vscode-dark .tok-string,
+body.vscode-high-contrast .tok-string {
+  color: #ce9178;
+}
+body.vscode-dark .tok-keyword,
+body.vscode-high-contrast .tok-keyword {
+  color: #569cd6;
+}
+body.vscode-dark .tok-variableName,
+body.vscode-dark .tok-variableName2,
+body.vscode-high-contrast .tok-variableName {
+  color: #9cdcfe;
+}
+body.vscode-dark .tok-number {
+  color: #b5cea8;
+}
+body.vscode-dark .tok-builtin {
+  color: #dcdcaa;
+}
+body.vscode-light .tok-comment {
+  color: #008000;
+}
+body.vscode-light .tok-string {
+  color: #a31515;
+}
+body.vscode-light .tok-keyword {
+  color: #0000ff;
+}
+body.vscode-light .tok-variableName,
+body.vscode-light .tok-variableName2 {
+  color: #001080;
+}
+body.vscode-light .tok-number {
+  color: #098658;
+}
+body.vscode-light .tok-builtin {
+  color: #795e26;
+}
+
+/* ---- problems, shown under their line ---- */
+
+.diags {
+  padding: 0.1rem 0 0.3rem;
+  cursor: default;
+}
+
 .diag-body {
-  flex: 1;
-  margin: 0.15rem 0 0.35rem;
+  margin: 0.15rem 0.5rem 0 0;
   padding: 0.3rem 0.5rem;
   border-left: 3px solid var(--info);
   background: var(--vscode-editorHoverWidget-background, transparent);
   font-family: var(--vscode-font-family);
   font-size: var(--vscode-font-size);
+  line-height: 1.4;
   white-space: normal;
 }
 
@@ -421,41 +465,4 @@ a.gutter:hover {
   flex-wrap: wrap;
   gap: 0.3rem;
   margin-top: 0.3rem;
-}
-
-/* ---- raw mode ---- */
-
-.panel.whole {
-  padding: 0.25rem 0.5rem 0.5rem 0;
-}
-
-.code.raw .mark {
-  flex: none;
-  width: 1.5em;
-  text-align: center;
-}
-
-.code.raw .mark .status {
-  text-decoration: none;
-}
-
-.code.raw .line.header .text {
-  font-weight: 600;
-}
-
-.code.raw .diag .gutter {
-  width: 5em;
-}
-
-.line.flash {
-  animation: flash 1.5s ease-out;
-}
-
-@keyframes flash {
-  from {
-    background: var(--vscode-editor-findMatchHighlightBackground, rgba(255, 200, 0, 0.35));
-  }
-  to {
-    background: transparent;
-  }
 }

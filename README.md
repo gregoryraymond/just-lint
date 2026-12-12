@@ -20,9 +20,10 @@ plugin for shell recipes.
     set up);
 - the panel buttons run the recipe (▶), run it with arguments, apply its
   safe fixes (**Fix**), and go to it in the text;
-- an expanded panel shows the recipe's code with line numbers. Each problem
-  is underlined and explained under its line, with its quick fixes
-  ("Fix: ...", "Disable ... for this line") as buttons;
+- an expanded panel is an editor for the recipe's code, with line numbers and
+  shell highlighting. Each problem is underlined and explained under its
+  line, with its quick fixes ("Fix: ...", "Disable ... for this line") as
+  buttons;
 - `mod` modules are sections listing all the recipes they give
   (`just tools ...`), collapsible, with an **Open file** button that opens the
   module's file in its own structured view. `import`ed files are sections
@@ -39,10 +40,14 @@ plugin for shell recipes.
   is beside its header; click it to go back to that recipe's panel. A recipe
   panel's `$(code)` button shows that recipe in the raw view.
 
-Both views are read-only. To edit, use **Edit as text** (`$(edit)`), or click
-a line number to edit at that line. The views follow as you type. Recipe
-names, docs and parameters update when you save, because they come from
-`just --dump`.
+Both views are editable. The raw view edits the whole file, and an open
+recipe panel edits that recipe's lines. What you type goes straight into
+VS Code's document, so undo, redo, save and the unsaved marker work as in the
+text editor, and problems update as you type. Edits to an imported or module
+file inside the view are saved when you save the justfile. Recipe names,
+docs and parameters in the panel headers update when you save, because they
+come from `just --dump`. The `$(go-to-file)` button opens the file in VS Code's
+text editor.
 
 **Recipes view.** The *Just* icon in the activity bar shows every justfile
 in the workspace:
@@ -198,7 +203,8 @@ These use VS Code:
 - `src/structured.ts`: the structured editor;
 - `src/extension.ts`: the Recipes view, tasks and commands.
 
-`media/structured.js` draws the structured view.
+`webview/structured.js` draws the structured view and `webview/editor.js` is
+its editor. Both are bundled with CodeMirror into `media/dist/` at compile.
 
 Releases: bump `version` in `package.json`, add a `CHANGELOG.md` entry, and
 push a `v<version>` tag; the Publish workflow tests and publishes it (it needs
@@ -208,6 +214,6 @@ a `VSCE_PAT` repository secret).
 
 MIT OR Apache-2.0
 
-The structured view uses [Codicons](https://github.com/microsoft/vscode-codicons)
+The structured view uses [CodeMirror](https://codemirror.net) (MIT) and [Codicons](https://github.com/microsoft/vscode-codicons)
 (© Microsoft, font licensed under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).

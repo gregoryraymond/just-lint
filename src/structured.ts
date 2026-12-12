@@ -41,8 +41,18 @@ type Message =
   | { type: "goto"; file: string; line?: number }
   | { type: "install"; extension: string; id: string }
   | { type: "mode"; mode: Mode }
-  | { type: "edit"; line?: number }
+  | { type: "openText"; line?: number }
+  | { type: "edit"; id: number; file: string; changes: Change[] }
   | { type: "refresh" };
+
+/** A change typed in the view: replace lines/columns (0-based, UTF-16) of a file. */
+interface Change {
+  fromLine: number;
+  fromCol: number;
+  toLine: number;
+  toCol: number;
+  insert: string;
+}
 
 /** The view's two modes: recipe panels, or the whole file with its problems inline. */
 export type Mode = "structured" | "raw";
@@ -61,6 +71,8 @@ class View implements vscode.Disposable {
   private rendering = false;
   private again = false;
   private ready = false;
+  /** Edits from the view, applied one at a time in the order typed. */
+  private edits: Promise<void> = Promise.resolve();
   mode: Mode | undefined;
 
   constructor(
@@ -78,7 +90,11 @@ class View implements vscode.Disposable {
       panel.webview.onDidReceiveMessage((m: Message) => void this.receive(m)),
       vscode.workspace.onDidChangeTextDocument((e) => this.docs.get(e.document.uri.fsPath) === e.document && this.schedule(250)),
       vscode.workspace.onDidSaveTextDocument((d) => {
-        if (this.docs.get(d.uri.fsPath) === d) void this.redump();
+        if (this.docs.get(d.uri.fsPath) !== d) return;
+        // Imported and module files edited here have no tab of their own:
+        // they are saved with the justfile.
+        if (d === this.document) void this.saveOthers();
+        void this.redump();
       }),
       vscode.languages.onDidChangeDiagnostics((e) => {
         if (e.uris.some((u) => this.docs.get(u.fsPath))) this.schedule(150);
@@ -230,6 +246,28 @@ class View implements vscode.Disposable {
     );
   }
 
+  /** Apply what was typed to the document, then tell the view its new version. */
+  private async applyChanges(id: number, file: string, changes: Change[]): Promise<void> {
+    const doc = this.docs.get(path.resolve(file));
+    if (doc) {
+      const edit = new vscode.WorkspaceEdit();
+      for (const c of changes) {
+        edit.replace(doc.uri, new vscode.Range(c.fromLine, c.fromCol, c.toLine, c.toCol), c.insert);
+      }
+      await vscode.workspace.applyEdit(edit);
+    }
+    void this.panel.webview.postMessage({ type: "applied", id, version: doc?.version ?? 0 });
+  }
+
+  /** Imported and module files with unsaved edits from this view. */
+  private dirtyOthers(): vscode.TextDocument[] {
+    return [...this.docs.values()].filter((d): d is vscode.TextDocument => !!d && d !== this.document && d.isDirty);
+  }
+
+  private async saveOthers(): Promise<void> {
+    await Promise.all(this.dirtyOthers().map((d) => d.save()));
+  }
+
   /** Switch between the recipe panels and the whole file. */
   setMode(mode: Mode): void {
     void this.panel.webview.postMessage({ type: "setMode", mode });
@@ -237,7 +275,14 @@ class View implements vscode.Disposable {
 
   private post(): void {
     if (this.ready && this.model) {
-      void this.panel.webview.postMessage({ type: "render", view: this.model });
+      const versions: Record<string, number> = {};
+      for (const [p, d] of this.docs) if (d) versions[p] = d.version;
+      void this.panel.webview.postMessage({
+        type: "render",
+        view: this.model,
+        versions,
+        unsaved: this.dirtyOthers().map((d) => d.uri.fsPath),
+      });
     }
   }
 
@@ -280,9 +325,14 @@ class View implements vscode.Disposable {
         this.mode = m.mode;
         this.onMode(this);
         return;
-      case "edit":
+      case "openText":
         await showRaw(this.document.uri, m.line);
         return;
+      case "edit": {
+        const { id, file, changes } = m;
+        this.edits = this.edits.then(() => this.applyChanges(id, file, changes)).catch(() => undefined);
+        return;
+      }
       case "refresh":
         await Promise.all([this.plugins.refresh(), this.redump()]);
         return;
@@ -290,6 +340,7 @@ class View implements vscode.Disposable {
         const r = this.findRecipe(m.key);
         if (!r) return;
         if (this.document.isDirty) await this.document.save();
+        await this.saveOthers();
         await runRecipe(this.document.uri, this.dumpedRecipe(r), m.prompt);
         return;
       }
@@ -364,7 +415,7 @@ class View implements vscode.Disposable {
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; font-src ${webview.cspSource}; script-src 'nonce-${nonce}';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'nonce-${nonce}'; font-src ${webview.cspSource}; script-src 'nonce-${nonce}';">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link href="${media("codicons/codicon.css")}" rel="stylesheet">
 <link href="${media("structured.css")}" rel="stylesheet">
@@ -372,13 +423,18 @@ class View implements vscode.Disposable {
 </head>
 <body>
 <div id="app"><p class="loading">Reading ${escapeHtml(path.basename(this.document.uri.fsPath))}…</p></div>
-<script nonce="${nonce}" src="${media("structured.js")}"></script>
+<script nonce="${nonce}" src="${media("dist/structured.js")}"></script>
 </body>
 </html>`;
   }
 
   dispose(): void {
     clearTimeout(this.timer);
+    // Edits to imported or module files that were not saved with the
+    // justfile: show them, so they are not left unsaved out of sight.
+    for (const d of this.dirtyOthers()) {
+      void vscode.window.showTextDocument(d, { preview: false, preserveFocus: true });
+    }
     this.disposables.forEach((d) => d.dispose());
   }
 }

@@ -119,9 +119,9 @@
       },
       {
         "command": "justLint.editText",
-        "title": "Edit as Text",
+        "title": "Open in Text Editor",
         "category": "just-lint",
-        "icon": "$(edit)"
+        "icon": "$(go-to-file)"
       }
     ],
     "menus": {
@@ -286,17 +286,24 @@
     ]
   },
   "scripts": {
-    "compile": "node scripts/copy-codicons.js && tsc -p ./",
+    "compile": "node scripts/copy-codicons.js && node scripts/build-webview.js && tsc -p ./",
     "watch": "tsc -watch -p ./",
     "test": "npm run compile && node --test \"out/test/*.test.js\"",
     "vscode:prepublish": "npm run compile",
     "package": "vsce package"
   },
   "devDependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/legacy-modes": "^6.5.5",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
+    "@lezer/highlight": "^1.2.5",
     "@types/node": "^20.0.0",
     "@types/vscode": "^1.85.0",
     "@vscode/codicons": "^0.0.46-24",
     "@vscode/vsce": "^3.0.0",
+    "esbuild": "^0.28.2",
     "typescript": "^5.4.0"
   }
 }
