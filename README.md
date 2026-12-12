@@ -40,25 +40,55 @@ appear under **Terminal → Run Task → just**, and you can define them in
 }
 ```
 
-**Shell linting.** just-lint depends on the
-[just-shellcheck extension](https://github.com/gregoryraymond/just-shellcheck/tree/main/editors/vscode),
-installed with it, which shows ShellCheck findings and just-specific lints
-on your recipes, with quick fixes. That extension runs the `just-shellcheck`
-program; if it is not installed, just-lint offers to install it:
+**Shell linting.** See [below](#shell-linting): one click installs
+just-shellcheck, and you choose how it gets ShellCheck.
 
-- the **Install Shell Linting** item at the top of the Recipes view, the
-  button in its title bar, or the command *just-lint: Install Shell Linting*;
-- this runs, in a terminal you can watch,
-  `cargo install --locked --git https://github.com/gregoryraymond/just-shellcheck just-shellcheck`.
-  It needs Rust's `cargo`; without it you are pointed to
-  [rustup.rs](https://rustup.rs). Nothing is downloaded except by cargo,
-  and no binaries ship with the extension.
+## Shell linting
+
+just-lint depends on the
+[just-shellcheck extension](https://github.com/gregoryraymond/just-shellcheck/tree/main/editors/vscode),
+which VS Code installs with it. That extension does the linting: ShellCheck's
+findings and just-specific lints on your recipes, with quick fixes. It runs
+the `just-shellcheck` program, and just-lint gets that program working:
+
+- **Install shell linting** at the top of the Recipes view (or the title bar
+  button, or the command *just-lint: Install Shell Linting*) installs
+  `just-shellcheck` with Rust's `cargo`, in a terminal you can watch. Without
+  `cargo` you are pointed to [rustup.rs](https://rustup.rs).
+- You choose how just-shellcheck gets **ShellCheck**, which does the shell
+  checks:
+
+  | | Standard (recommended) | ShellCheck built in |
+  |---|---|---|
+  | What runs | the `shellcheck` program | ShellCheck linked into just-shellcheck (`--features embedded`) |
+  | Install time | a few minutes | 10-30 minutes the first time |
+  | Also needs | `shellcheck`, which just-lint offers to install with your package manager (`brew`, `winget`, `scoop`, `choco`, `apt-get`, `dnf`, `pacman`, `zypper`, `apk`) | GHC and cabal at build time (about 2-3 GB, from [ghcup](https://www.haskell.org/ghcup/)); ShellCheck and about 40 Haskell packages are compiled |
+  | Afterwards | keep `shellcheck` installed and up to date | nothing else to install |
+  | Platforms | everywhere ShellCheck runs | tested on Linux |
+
+  Either way every command is shown before it runs, and nothing is
+  downloaded except by cargo and your package manager: no binaries ship with
+  the extension.
+- Once it works, just-lint says so (`Shell linting is on: ShellCheck 0.10.0
+  (built in)`) and lints the open justfile straight away. If
+  just-shellcheck is installed but cannot find ShellCheck, only its own just
+  lints run; the Recipes view says so and offers to install ShellCheck.
+
+just-lint checks this with `just-shellcheck --print-backend`, using the
+just-shellcheck extension's `justShellcheck.executablePath` and
+`justShellcheck.shellcheckPath` settings.
+
+Planned: prebuilt just-shellcheck releases with ShellCheck built in,
+installed with [cargo-binstall](https://github.com/cargo-bins/cargo-binstall),
+so the built-in option no longer needs the Haskell toolchain.
 
 ## Requirements
 
 - [just](https://just.systems/man/en/packages.html) on `PATH` (or set
   `justLint.justPath`).
-- For shell linting: Rust's `cargo`, to install just-shellcheck once.
+- For shell linting: Rust's `cargo`, to install just-shellcheck once, and
+  either the `shellcheck` program or GHC and cabal (see
+  [Shell linting](#shell-linting)).
 
 ## Settings
 

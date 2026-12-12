@@ -3,17 +3,22 @@ import { execFile } from "child_process";
 import * as path from "path";
 import {
   Answer,
+  Backend,
   DumpParameter,
   Group,
-  INSTALL_ARGS,
   Module,
+  PackageCommand,
   Recipe,
   allRecipes,
   imports,
+  installArgs,
+  installChoices,
   isOption,
   locate,
+  parseBackend,
   parseDump,
   runArgs,
+  shellcheckCommands,
   signature,
   splitWords,
 } from "./model";
@@ -58,7 +63,7 @@ interface Justfile {
 }
 
 type Node =
-  | { kind: "linter" }
+  | { kind: "linter"; state: LinterState }
   | { kind: "file"; file: Justfile }
   | { kind: "error"; file: Justfile }
   | { kind: "module"; file: Justfile; module: Module }
@@ -69,7 +74,7 @@ class RecipeTree implements vscode.TreeDataProvider<Node> {
   private readonly changed = new vscode.EventEmitter<Node | undefined>();
   readonly onDidChangeTreeData = this.changed.event;
   files: Justfile[] = [];
-  linterMissing = false;
+  linter: LinterState | undefined;
 
   async refresh(): Promise<void> {
     const cfg = config();
@@ -104,15 +109,16 @@ class RecipeTree implements vscode.TreeDataProvider<Node> {
     this.changed.fire(undefined);
   }
 
-  setLinterMissing(missing: boolean): void {
-    this.linterMissing = missing;
-    void vscode.commands.executeCommand("setContext", "justLint.linterMissing", missing);
+  setLinter(state: LinterState): void {
+    this.linter = state;
+    void vscode.commands.executeCommand("setContext", "justLint.linterMissing", state.kind !== "ready");
     this.changed.fire(undefined);
   }
 
   getChildren(node?: Node): Node[] {
     if (!node) {
-      const top: Node[] = this.linterMissing && this.files.length ? [{ kind: "linter" }] : [];
+      const l = this.linter;
+      const top: Node[] = l && l.kind !== "ready" && this.files.length ? [{ kind: "linter", state: l }] : [];
       if (this.files.length === 1) {
         return [...top, ...this.fileChildren(this.files[0])];
       }
@@ -140,10 +146,18 @@ class RecipeTree implements vscode.TreeDataProvider<Node> {
   getTreeItem(node: Node): vscode.TreeItem {
     switch (node.kind) {
       case "linter": {
-        const item = new vscode.TreeItem("Install shell linting (just-shellcheck)");
-        item.iconPath = new vscode.ThemeIcon("cloud-download");
-        item.tooltip = "just-shellcheck checks the shell code in your recipes. Installs it with `cargo install`.";
-        item.command = { command: "justLint.installLinter", title: "Install" };
+        if (node.state.kind === "missing") {
+          const item = new vscode.TreeItem("Install shell linting (just-shellcheck)");
+          item.iconPath = new vscode.ThemeIcon("cloud-download");
+          item.tooltip = "just-shellcheck checks the shell code in your recipes. Installs it with `cargo install`; you choose how it gets ShellCheck.";
+          item.command = { command: "justLint.installLinter", title: "Install" };
+          return item;
+        }
+        const item = new vscode.TreeItem("Install ShellCheck for shell linting");
+        item.description = "only just lints run now";
+        item.iconPath = new vscode.ThemeIcon("warning", new vscode.ThemeColor("problemsWarningIcon.foreground"));
+        item.tooltip = "just-shellcheck is installed but cannot find the `shellcheck` program, so only its own just lints run.";
+        item.command = { command: "justLint.installLinter", title: "Install ShellCheck" };
         return item;
       }
       case "file": {
@@ -382,16 +396,71 @@ async function openRecipe(file: Justfile, recipe: Recipe): Promise<void> {
 
 // ---- installing the linter ----------------------------------------------------------
 
+/** Where shell linting stands: no just-shellcheck, no ShellCheck for it, or working. */
+type LinterState = { kind: "missing" } | { kind: "noShellcheck" } | { kind: "ready"; backend: Backend };
+
+async function probeLinter(): Promise<LinterState> {
+  const exe = linterPath();
+  if (!(await available(exe))) {
+    return { kind: "missing" };
+  }
+  const args = ["--print-backend"];
+  const sc = vscode.workspace.getConfiguration("justShellcheck").get<string>("shellcheckPath", "");
+  if (sc) {
+    args.push("--shellcheck-path", sc);
+  }
+  const r = await run(exe, args);
+  const backend = parseBackend(r.ok, r.stdout);
+  return backend.ok ? { kind: "ready", backend } : { kind: "noShellcheck" };
+}
+
+/** Run a command line in a terminal the user can watch; resolves with its exit code. */
+async function runInTerminal(name: string, exec: vscode.ShellExecution | vscode.ProcessExecution): Promise<number | undefined> {
+  const task = new vscode.Task({ type: "just-lint-install" }, vscode.TaskScope.Global, name, "just-lint", exec);
+  task.presentationOptions = { reveal: vscode.TaskRevealKind.Always, focus: true };
+  const execution = await vscode.tasks.executeTask(task);
+  return new Promise((resolve) => {
+    const done = vscode.tasks.onDidEndTaskProcess((e) => {
+      if (e.execution === execution) {
+        done.dispose();
+        resolve(e.exitCode);
+      }
+    });
+  });
+}
+
+/** Lint the open justfile again, so findings show up as soon as linting works. */
+async function relint(): Promise<void> {
+  const doc = vscode.window.activeTextEditor?.document;
+  if (doc?.languageId === "just" && vscode.extensions.getExtension(DEPENDENCY)) {
+    await vscode.commands.executeCommand("justShellcheck.lint");
+  }
+}
+
+/** After an install: say what works now, and offer what is still missing. */
+async function settle(tree: RecipeTree): Promise<void> {
+  const state = await probeLinter();
+  tree.setLinter(state);
+  if (state.kind === "ready") {
+    const how = state.backend.kind === "embedded" ? "built in" : "the shellcheck program";
+    void vscode.window.showInformationMessage(`Shell linting is on: ${state.backend.version} (${how}).`);
+    await relint();
+  } else if (state.kind === "noShellcheck") {
+    await installShellcheck(tree);
+  }
+}
+
+const README = "https://github.com/gregoryraymond/just-lint#shell-linting";
+
 async function installLinter(tree: RecipeTree): Promise<void> {
-  if (await available(linterPath())) {
-    tree.setLinterMissing(false);
-    void vscode.window.showInformationMessage("just-shellcheck is already installed.");
-    return;
+  const state = await probeLinter();
+  if (state.kind !== "missing") {
+    return state.kind === "noShellcheck" ? installShellcheck(tree) : settle(tree);
   }
   if (!(await available("cargo"))) {
     const open = "Open rustup.rs";
     const pick = await vscode.window.showErrorMessage(
-      "Installing just-shellcheck needs Rust's `cargo`. Install Rust with rustup, then try again.",
+      "just-shellcheck is installed with Rust's `cargo`, which was not found. Install Rust with rustup, then try again.",
       open,
     );
     if (pick === open) {
@@ -399,50 +468,139 @@ async function installLinter(tree: RecipeTree): Promise<void> {
     }
     return;
   }
-  const task = new vscode.Task(
-    { type: "just-lint-install" },
-    vscode.TaskScope.Global,
-    "Install just-shellcheck",
-    "just-lint",
-    new vscode.ProcessExecution("cargo", INSTALL_ARGS),
+  const [shellcheck, ghc, cabal] = await Promise.all([available("shellcheck"), available("ghc"), available("cabal")]);
+  const choices = installChoices({ shellcheck, ghc, cabal });
+  const learn = { label: "$(book) What is the difference?", detail: "Open the explanation in the README.", embedded: undefined };
+  const pick = await vscode.window.showQuickPick(
+    [
+      { ...choices[0], label: `$(zap) ${choices[0].label}`, description: "recommended" },
+      { ...choices[1], label: `$(package) ${choices[1].label}` },
+      learn,
+    ],
+    {
+      title: "Install just-shellcheck",
+      placeHolder: "just-shellcheck uses ShellCheck for the shell checks. How should it get ShellCheck?",
+      ignoreFocusOut: true,
+    },
   );
-  task.presentationOptions = { reveal: vscode.TaskRevealKind.Always };
-  const execution = await vscode.tasks.executeTask(task);
-  const done = vscode.tasks.onDidEndTaskProcess(async (e) => {
-    if (e.execution !== execution) return;
-    done.dispose();
-    if (e.exitCode === 0 && (await available(linterPath()))) {
-      tree.setLinterMissing(false);
-      void vscode.window.showInformationMessage("just-shellcheck is installed: justfiles are linted when you open or edit them.");
-    } else if (e.exitCode === 0) {
-      void vscode.window.showWarningMessage(
-        "just-shellcheck was installed, but VS Code cannot find it. Make sure cargo's bin directory (~/.cargo/bin) is on PATH, or set `justShellcheck.executablePath`, then restart VS Code.",
-      );
-    } else {
-      void vscode.window.showErrorMessage("Installing just-shellcheck failed; the terminal shows why.");
+  if (!pick) {
+    return;
+  }
+  if (pick.embedded === undefined) {
+    void vscode.env.openExternal(vscode.Uri.parse(README));
+    return;
+  }
+  if (pick.embedded && !(ghc && cabal)) {
+    const ghcup = "Open ghcup";
+    const standard = "Use Standard Instead";
+    const answer = await vscode.window.showWarningMessage(
+      "Building ShellCheck in needs GHC and cabal, which were not found. Install them with ghcup (about 2-3 GB), then try again, or use the standard install.",
+      { modal: true },
+      ghcup,
+      standard,
+    );
+    if (answer === ghcup) {
+      void vscode.env.openExternal(vscode.Uri.parse("https://www.haskell.org/ghcup/"));
+      return;
     }
-  });
+    if (answer !== standard) {
+      return;
+    }
+    pick.embedded = false;
+  }
+  const code = await runInTerminal(
+    pick.embedded ? "Install just-shellcheck (ShellCheck built in)" : "Install just-shellcheck",
+    new vscode.ProcessExecution("cargo", installArgs(pick.embedded)),
+  );
+  if (code !== 0) {
+    void vscode.window.showErrorMessage("Installing just-shellcheck failed; the terminal shows why.");
+    return;
+  }
+  if ((await probeLinter()).kind === "missing") {
+    void vscode.window.showWarningMessage(
+      "just-shellcheck was installed, but VS Code cannot find it. Make sure cargo's bin directory (~/.cargo/bin) is on PATH, or set `justShellcheck.executablePath`, then restart VS Code.",
+    );
+    return;
+  }
+  await settle(tree);
+}
+
+/** Install the `shellcheck` program with the system's package manager, after asking. */
+async function installShellcheck(tree: RecipeTree): Promise<void> {
+  let command: PackageCommand | undefined;
+  for (const c of shellcheckCommands(process.platform)) {
+    if (await available(c.tool)) {
+      command = c;
+      break;
+    }
+  }
+  const other = "Other Ways";
+  if (!command) {
+    const pick = await vscode.window.showWarningMessage(
+      "just-shellcheck needs the `shellcheck` program for its shell checks (its own just lints work without it). No supported package manager was found.",
+      other,
+    );
+    if (pick === other) {
+      void vscode.env.openExternal(vscode.Uri.parse("https://github.com/koalaman/shellcheck#installing"));
+    }
+    return;
+  }
+  const runIt = "Install";
+  const copy = "Copy Command";
+  const pick = await vscode.window.showInformationMessage(
+    `just-shellcheck needs the \`shellcheck\` program for its shell checks (its own just lints work without it). Install it with \`${command.command}\`?`,
+    runIt,
+    copy,
+    other,
+  );
+  if (pick === copy) {
+    await vscode.env.clipboard.writeText(command.command);
+    return;
+  }
+  if (pick === other) {
+    void vscode.env.openExternal(vscode.Uri.parse("https://github.com/koalaman/shellcheck#installing"));
+    return;
+  }
+  if (pick !== runIt) {
+    return;
+  }
+  const code = await runInTerminal("Install ShellCheck", new vscode.ShellExecution(command.command));
+  if (code !== 0) {
+    void vscode.window.showErrorMessage("Installing ShellCheck failed; the terminal shows why.");
+    return;
+  }
+  const state = await probeLinter();
+  tree.setLinter(state);
+  if (state.kind === "ready") {
+    await settle(tree);
+  } else {
+    void vscode.window.showWarningMessage(
+      "ShellCheck was installed, but just-shellcheck cannot find it yet. Restart VS Code so it picks up the new PATH, or set `justShellcheck.shellcheckPath`.",
+    );
+  }
 }
 
 async function checkLinter(context: vscode.ExtensionContext, tree: RecipeTree): Promise<void> {
-  const missing = !(await available(linterPath()));
-  tree.setLinterMissing(missing);
-  const dismissed = "justLint.linterPromptDismissed";
-  if (!missing || !tree.files.length || !config().promptToInstallLinter || context.globalState.get(dismissed)) {
+  const state = await probeLinter();
+  tree.setLinter(state);
+  if (state.kind === "ready" || !tree.files.length || !config().promptToInstallLinter) {
+    return;
+  }
+  const key = state.kind === "missing" ? "justLint.linterPromptDismissed" : "justLint.shellcheckPromptDismissed";
+  if (context.globalState.get(key)) {
     return;
   }
   const install = "Install";
   const never = "Don't Ask Again";
-  const pick = await vscode.window.showInformationMessage(
-    "Lint the shell code in your justfiles? just-shellcheck is not installed.",
-    install,
-    "Not Now",
-    never,
-  );
+  const message =
+    state.kind === "missing"
+      ? "Lint the shell code in your justfiles? just-shellcheck is not installed."
+      : "just-shellcheck cannot find ShellCheck, so only its own just lints run. Install ShellCheck?";
+  const pick = await vscode.window.showInformationMessage(message, install, "Not Now", never);
   if (pick === install) {
-    await installLinter(tree);
+    await (state.kind === "missing" ? installLinter(tree) : installShellcheck(tree));
   } else if (pick === never) {
-    await context.globalState.update(dismissed, true);
+    await context.globalState.update(key, true);
   }
 }
 
@@ -468,7 +626,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.workspace.onDidChangeWorkspaceFolders(refreshSoon),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("justLint")) refreshSoon();
-      if (e.affectsConfiguration("justShellcheck.executablePath")) void checkLinter(context, tree);
+      if (e.affectsConfiguration("justShellcheck.executablePath") || e.affectsConfiguration("justShellcheck.shellcheckPath")) {
+        void probeLinter().then((state) => tree.setLinter(state));
+      }
     }),
     vscode.tasks.registerTaskProvider("just", new JustTasks(tree)),
     vscode.commands.registerCommand("justLint.refresh", () => tree.refresh()),
