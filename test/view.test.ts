@@ -168,3 +168,23 @@ test("filesNeeded and module candidates", () => {
     "/p/tools/mod.just",
   ]);
 });
+
+test("the raw mode has every line of the file, its problems, and each recipe's status", () => {
+  const v = view(ready);
+  assert.equal(v.raw.length, files[root].split("\n").length);
+  assert.deepEqual(
+    v.raw.filter((l) => l.diags.length).map((l) => [l.n, l.diags.map((d) => d.id)]),
+    [
+      [0, ["top"]],
+      [6, ["a"]],
+    ],
+  );
+  assert.deepEqual(v.raw[6].diags[0].actions, [{ id: "fix-a", title: "Fix: quote it", preferred: true }]);
+  assert.deepEqual(
+    v.headers.map((x) => [x.line, x.name, x.status]),
+    [
+      [5, "build", "warning"],
+      [8, "py", "unknown"],
+    ],
+  );
+});

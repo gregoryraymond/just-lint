@@ -32,13 +32,17 @@ plugin for shell recipes.
 - the header shows the overall status, **Fix all**, Expand/Collapse all, and
   the linter plugins this justfile uses, with an install button for any that
   is not set up;
-- the **Raw | Structured** toggle at the top right (and the `$(code)` /
-  `$(list-tree)` buttons in the editor title) switches between the text
-  editor and the structured view.
+- the **Raw | Structured** toggle at the top right (also the `$(code)` /
+  `$(list-tree)` buttons in the editor title) switches to the **raw view**.
+  It shows the whole file with line numbers. Problems are underlined, and
+  each message and its quick fixes sit under its line. Each recipe's status
+  is beside its header; click it to go back to that recipe's panel. A recipe
+  panel's `$(code)` button shows that recipe in the raw view.
 
-The structured view is read-only: edit in the raw view and the structured
-one follows as you type (recipe names, docs and parameters update when you
-save, because they come from `just --dump`).
+Both views are read-only. To edit, use **Edit as text** (`$(edit)`), or click
+a line number to edit at that line. The views follow as you type. Recipe
+names, docs and parameters update when you save, because they come from
+`just --dump`.
 
 **Recipes view.** The *Just* icon in the activity bar shows every justfile
 in the workspace:

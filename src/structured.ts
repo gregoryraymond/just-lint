@@ -40,8 +40,12 @@ type Message =
   | { type: "action"; id: string }
   | { type: "goto"; file: string; line?: number }
   | { type: "install"; extension: string; id: string }
-  | { type: "raw" }
+  | { type: "mode"; mode: Mode }
+  | { type: "edit"; line?: number }
   | { type: "refresh" };
+
+/** The view's two modes: recipe panels, or the whole file with its problems inline. */
+export type Mode = "structured" | "raw";
 
 /** One open structured view. */
 class View implements vscode.Disposable {
@@ -57,12 +61,15 @@ class View implements vscode.Disposable {
   private rendering = false;
   private again = false;
   private ready = false;
+  mode: Mode | undefined;
 
   constructor(
-    private readonly document: vscode.TextDocument,
-    private readonly panel: vscode.WebviewPanel,
+    readonly document: vscode.TextDocument,
+    readonly panel: vscode.WebviewPanel,
     private readonly extensionUri: vscode.Uri,
     private readonly plugins: Plugins,
+    private readonly startMode: Mode | undefined,
+    private readonly onMode: (view: View) => void,
   ) {
     this.docs.set(document.uri.fsPath, document);
     panel.webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(extensionUri, "media")] };
@@ -223,6 +230,11 @@ class View implements vscode.Disposable {
     );
   }
 
+  /** Switch between the recipe panels and the whole file. */
+  setMode(mode: Mode): void {
+    void this.panel.webview.postMessage({ type: "setMode", mode });
+  }
+
   private post(): void {
     if (this.ready && this.model) {
       void this.panel.webview.postMessage({ type: "render", view: this.model });
@@ -261,13 +273,18 @@ class View implements vscode.Disposable {
     switch (m.type) {
       case "ready":
         this.ready = true;
+        if (this.startMode) this.setMode(this.startMode);
         this.post();
+        return;
+      case "mode":
+        this.mode = m.mode;
+        this.onMode(this);
+        return;
+      case "edit":
+        await showRaw(this.document.uri, m.line);
         return;
       case "refresh":
         await Promise.all([this.plugins.refresh(), this.redump()]);
-        return;
-      case "raw":
-        await showRaw(this.document.uri);
         return;
       case "run": {
         const r = this.findRecipe(m.key);
@@ -378,6 +395,8 @@ function escapeHtml(s: string): string {
 
 export class StructuredEditor implements vscode.CustomTextEditorProvider {
   private readonly views = new Set<View>();
+  /** The mode the next view opens in (set by "Show Raw" from a text editor). */
+  private nextMode: Mode | undefined;
 
   constructor(
     private readonly context: vscode.ExtensionContext,
@@ -385,12 +404,37 @@ export class StructuredEditor implements vscode.CustomTextEditorProvider {
   ) {}
 
   resolveCustomTextEditor(document: vscode.TextDocument, panel: vscode.WebviewPanel): void {
-    const view = new View(document, panel, this.context.extensionUri, this.plugins);
+    const view = new View(document, panel, this.context.extensionUri, this.plugins, this.nextMode, (v) => this.updateContext(v));
+    this.nextMode = undefined;
     this.views.add(view);
+    panel.onDidChangeViewState(() => this.updateContext(view));
     panel.onDidDispose(() => {
       view.dispose();
       this.views.delete(view);
     });
+  }
+
+  /** Keep the editor title's Raw | Structured buttons in step with the active view. */
+  private updateContext(view: View): void {
+    if (view.panel.active) {
+      void vscode.commands.executeCommand("setContext", "justLint.viewMode", view.mode ?? "structured");
+    }
+  }
+
+  /** Show `uri` in the given mode: switch the open view, or open one. */
+  async show(uri: vscode.Uri, mode: Mode): Promise<void> {
+    const open = [...this.views].find((v) => v.document.uri.toString() === uri.toString() && v.panel.active);
+    if (open) {
+      open.setMode(mode);
+      return;
+    }
+    this.nextMode = mode;
+    await vscode.commands.executeCommand("vscode.openWith", uri, VIEW_TYPE);
+    // An already open (inactive) view was revealed instead of a new one.
+    if (this.nextMode) {
+      this.nextMode = undefined;
+      [...this.views].find((v) => v.document.uri.toString() === uri.toString())?.setMode(mode);
+    }
   }
 
   refreshAll(): void {

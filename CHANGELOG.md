@@ -10,7 +10,9 @@
 - Structured view: justfiles open as collapsible recipe panels with a
   tick/warning/error status, inline diagnostics and quick fixes, a Fix
   button per recipe and Fix all, modules and imports as sections with
-  Open file, and a Raw | Structured toggle.
+  Open file, and a Raw | Structured toggle. The raw view shows the whole
+  file with problems underlined and explained inline, and each recipe's
+  status beside its header. Edit as text opens the text editor.
 - Linter plugins: any extension can lint recipes in its languages by
   declaring `contributes.justLinters`. Each recipe's language is worked out
   as just does (`set shell`, shebangs, `[script]`).

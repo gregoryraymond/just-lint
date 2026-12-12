@@ -105,17 +105,23 @@
       },
       {
         "command": "justLint.showRaw",
-        "title": "Show Raw Justfile",
+        "title": "Raw View (Whole File with Problems)",
         "category": "just-lint",
         "icon": "$(code)",
-        "enablement": "activeCustomEditorId == justLint.structured"
+        "enablement": "activeCustomEditorId != justLint.structured || justLint.viewMode != raw"
       },
       {
         "command": "justLint.showStructured",
-        "title": "Show Structured Justfile",
+        "title": "Structured View (Recipe Panels)",
         "category": "just-lint",
         "icon": "$(list-tree)",
-        "enablement": "activeCustomEditorId != justLint.structured"
+        "enablement": "activeCustomEditorId != justLint.structured || justLint.viewMode == raw"
+      },
+      {
+        "command": "justLint.editText",
+        "title": "Edit as Text",
+        "category": "just-lint",
+        "icon": "$(edit)"
       }
     ],
     "menus": {
@@ -179,14 +185,23 @@
         },
         {
           "command": "justLint.showRaw",
-          "when": "activeCustomEditorId == justLint.structured"
+          "when": "activeCustomEditorId == justLint.structured || (resourceFilename =~ /^(\\.?[jJ]ustfile|JUSTFILE|.*\\.just)$/ || resourceLangId == just)"
         },
         {
           "command": "justLint.showStructured",
-          "when": "activeCustomEditorId != justLint.structured && (resourceFilename =~ /^(\\.?[jJ]ustfile|JUSTFILE|.*\\.just)$/ || resourceLangId == just)"
+          "when": "activeCustomEditorId == justLint.structured || (resourceFilename =~ /^(\\.?[jJ]ustfile|JUSTFILE|.*\\.just)$/ || resourceLangId == just)"
+        },
+        {
+          "command": "justLint.editText",
+          "when": "activeCustomEditorId == justLint.structured"
         }
       ],
       "editor/title": [
+        {
+          "command": "justLint.editText",
+          "when": "activeCustomEditorId == justLint.structured",
+          "group": "navigation@-3"
+        },
         {
           "command": "justLint.showRaw",
           "when": "activeCustomEditorId == justLint.structured || (resourceFilename =~ /^(\\.?[jJ]ustfile|JUSTFILE|.*\\.just)$/ || resourceLangId == just)",

@@ -10,10 +10,33 @@
   const saved = vscode.getState() || {};
   const openRecipes = new Set(saved.openRecipes || []);
   const closedSections = new Set(saved.closedSections || []);
+  /** "structured": recipe panels; "raw": the whole file with its problems inline. */
+  let mode = saved.mode === "raw" ? "raw" : "structured";
+  /** Scroll positions of each mode. */
+  const scroll = { structured: 0, raw: 0, ...(saved.scroll || {}) };
+  /** A line to scroll to and flash after the next draw (raw mode). */
+  let reveal = null;
   let view = null;
 
+  function persist() {
+    vscode.setState({ openRecipes: [...openRecipes], closedSections: [...closedSections], mode, scroll });
+  }
+
   function save() {
-    vscode.setState({ openRecipes: [...openRecipes], closedSections: [...closedSections], scrollY: window.scrollY });
+    scroll[mode] = window.scrollY;
+    persist();
+  }
+
+  function setMode(next, line) {
+    if (next !== mode) {
+      save();
+      mode = next;
+      post({ type: "mode", mode });
+    }
+    reveal = line === undefined ? null : line;
+    persist();
+    draw();
+    if (reveal === null) window.scrollTo(0, scroll[mode]);
   }
   window.addEventListener("scroll", () => save(), { passive: true });
 
@@ -154,14 +177,54 @@
     );
   }
 
-  function codeBlock(lines, file) {
-    const block = h("div", { class: "code" });
+  /**
+   * Lines of code with their diagnostics under them. `headers` (raw mode) puts
+   * each recipe's status beside its header line.
+   */
+  function codeBlock(lines, file, headers) {
+    const block = h("div", { class: `code${headers ? " raw" : ""}` });
+    const byLine = new Map((headers || []).map((x) => [x.line, x]));
+    const own = view && file === view.file;
     for (const line of lines) {
+      const header = byLine.get(line.n);
       block.append(
         h(
           "div",
-          { class: "line" },
-          h("a", { class: "gutter", title: "Open at this line", href: "#", onclick: (e) => (e.preventDefault(), post({ type: "goto", file, line: line.n })) }, String(line.n + 1)),
+          { class: `line${header ? " header" : ""}`, "data-line": String(line.n) },
+          headers
+            ? h(
+                "span",
+                { class: "mark" },
+                header
+                  ? h(
+                      "a",
+                      {
+                        href: "#",
+                        class: `status status-${header.status}`,
+                        title: `${header.name}: ${statusTitle(header.status, header.counts, "not linted")}. Show its panel`,
+                        onclick: (e) => {
+                          e.preventDefault();
+                          openRecipes.add(header.key);
+                          setMode("structured");
+                          const el = app.querySelector(`[data-key="${CSS.escape(header.key)}"]`);
+                          if (el) el.scrollIntoView({ block: "start" });
+                        },
+                      },
+                      icon(STATUS_ICON[header.status]),
+                    )
+                  : null,
+              )
+            : null,
+          h(
+            "a",
+            {
+              class: "gutter",
+              title: "Edit at this line",
+              href: "#",
+              onclick: (e) => (e.preventDefault(), post(own ? { type: "edit", line: line.n } : { type: "goto", file, line: line.n })),
+            },
+            String(line.n + 1),
+          ),
           codeText(line),
         ),
       );
@@ -207,7 +270,9 @@
         r.fixable ? button(`Fix ${r.fixable}`, "wrench", `Apply ${plural(r.fixable, "safe fix")} in ${r.name}`, () => post({ type: "fix", key: r.key }), "primary") : null,
         button("", "play", `Run: just ${r.path.join(" ")}`, () => post({ type: "run", key: r.key, prompt: false })),
         r.signature ? button("", "debug-alt", "Run with arguments…", () => post({ type: "run", key: r.key, prompt: true })) : null,
-        button("", "go-to-file", "Go to the recipe in the justfile", () => post({ type: "goto", file: r.file, line: r.line })),
+        r.file === view.file
+          ? button("", "code", "Show the recipe in the raw view", () => setMode("raw", r.line))
+          : button("", "go-to-file", "Open the recipe in its file", () => post({ type: "goto", file: r.file, line: r.line })),
       ),
     );
     const panel = h("div", { class: `panel recipe${isOpen ? " open" : ""}`, "data-key": r.key }, head);
@@ -332,21 +397,27 @@
         "div",
         { class: "tools" },
         v.fixable ? button(`Fix all ${v.fixable}`, "wrench", `Apply ${plural(v.fixable, "safe fix")} in this view`, () => post({ type: "fix" }), "primary") : null,
-        button("", "expand-all", "Expand all recipes", expandAll),
-        button("", "collapse-all", "Collapse all recipes", collapseAll),
+        mode === "structured" ? button("", "expand-all", "Expand all recipes", expandAll) : null,
+        mode === "structured" ? button("", "collapse-all", "Collapse all recipes", collapseAll) : null,
         button("", "refresh", "Reload", () => post({ type: "refresh" })),
+        button("", "edit", "Edit as text", () => post({ type: "edit" })),
         h(
           "div",
           { class: "toggle", role: "group", "aria-label": "View" },
-          h(
-            "button",
-            { class: "seg", title: "Raw text", "aria-pressed": "false", onclick: () => post({ type: "raw" }) },
-            icon("code"),
-            h("span", {}, "Raw"),
-          ),
-          h("button", { class: "seg active", title: "Structured view", "aria-pressed": "true", disabled: true }, icon("list-tree"), h("span", {}, "Structured")),
+          segment("raw", "code", "Raw", "The whole file, with problems inline"),
+          segment("structured", "list-tree", "Structured", "Recipes, modules and imports as panels"),
         ),
       ),
+    );
+  }
+
+  function segment(m, iconName, label, title) {
+    const active = mode === m;
+    return h(
+      "button",
+      { class: `seg${active ? " active" : ""}`, title, "aria-pressed": String(active), disabled: active, onclick: () => setMode(m) },
+      icon(iconName),
+      h("span", {}, label),
     );
   }
 
@@ -387,6 +458,11 @@
     if (v.error) {
       body.append(h("div", { class: "banner error" }, icon("error"), h("span", {}, `just could not read this justfile: ${v.error}`)));
     }
+    if (mode === "raw") {
+      body.append(h("div", { class: "panel whole" }, codeBlock(v.raw, v.file, v.headers)));
+      finish(v, body);
+      return;
+    }
     if (v.topLevel.length) {
       body.append(h("div", { class: "panel top-level open" }, h("div", { class: "panel-head static" }, icon("symbol-variable"), h("span", { class: "name" }, "Outside recipes")), h("div", { class: "panel-body" }, codeBlock(v.topLevel, v.file))));
     }
@@ -394,10 +470,22 @@
       body.append(h("div", { class: "muted empty" }, "No recipes in this justfile."));
     }
     body.append(...v.recipes.map(recipePanel), ...v.sections.map(sectionPanel));
-    app.replaceChildren(toolbar(v), pluginBar(v) || "", body);
+    finish(v, body);
     if (focusKey) {
       const el = app.querySelector(`[data-key="${CSS.escape(focusKey)}"] .panel-head`);
       if (el instanceof HTMLElement) el.focus();
+    }
+  }
+
+  function finish(v, body) {
+    app.replaceChildren(toolbar(v), pluginBar(v) || "", body);
+    if (mode === "raw" && reveal !== null) {
+      const el = app.querySelector(`.code.raw [data-line="${reveal}"]`);
+      reveal = null;
+      if (el) {
+        el.scrollIntoView({ block: "center" });
+        el.classList.add("flash");
+      }
     }
   }
 
@@ -409,9 +497,12 @@
       draw();
       if (first) {
         first = false;
-        if (saved.scrollY) window.scrollTo(0, saved.scrollY);
+        window.scrollTo(0, scroll[mode]);
       }
+    } else if (m && m.type === "setMode") {
+      setMode(m.mode === "raw" ? "raw" : "structured");
     }
   });
   post({ type: "ready" });
+  post({ type: "mode", mode });
 })();

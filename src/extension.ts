@@ -353,14 +353,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       const uri = node?.kind === "file" ? node.file.uri : activeJustfile();
       if (uri) await plugins.lint(uri);
     }),
-    // The raw/structured toggle in the editor title.
+    // The Raw | Structured toggle in the editor title.
     vscode.commands.registerCommand("justLint.showRaw", async (uri?: vscode.Uri) => {
       const target = uri instanceof vscode.Uri ? uri : activeJustfile();
-      if (target) await showRaw(target);
+      if (target) await editor.show(target, "raw");
     }),
     vscode.commands.registerCommand("justLint.showStructured", async (uri?: vscode.Uri) => {
       const target = uri instanceof vscode.Uri ? uri : activeJustfile();
-      if (target) await vscode.commands.executeCommand("vscode.openWith", target, VIEW_TYPE);
+      if (target) await editor.show(target, "structured");
+    }),
+    vscode.commands.registerCommand("justLint.editText", async (uri?: vscode.Uri) => {
+      const target = uri instanceof vscode.Uri ? uri : activeJustfile();
+      if (target) await showRaw(target);
     }),
   );
   updateContext();

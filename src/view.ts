@@ -140,6 +140,10 @@ export interface ViewModel {
   fixable: number;
   /** Diagnostics outside any recipe (settings, assignments, ...). */
   topLevel: LineView[];
+  /** The whole root file, every line with its diagnostics (the raw mode). */
+  raw: LineView[];
+  /** The root file's recipes by header line, for the raw mode's gutter. */
+  headers: { line: number; key: string; name: string; status: Status; counts: Counts }[];
   recipes: RecipeView[];
   sections: SectionView[];
 }
@@ -387,6 +391,7 @@ export function buildView(input: BuildInput): ViewModel {
   };
 
   const root = scope(input.root, input.dump, [], 0);
+  const rootLines = input.root.text.split(/\r?\n/);
   const all = (sc: { recipes: RecipeView[]; sections: SectionView[] }): RecipeView[] => [
     ...sc.recipes,
     ...sc.sections.flatMap((x) => all(x)),
@@ -414,6 +419,8 @@ export function buildView(input: BuildInput): ViewModel {
     counts: root.counts,
     fixable: root.fixable,
     topLevel: root.topLevel,
+    raw: lineViews(rootLines, 0, rootLines.length - 1, input.root.diagnostics, input.actions),
+    headers: root.recipes.map((r) => ({ line: r.line, key: r.key, name: r.name, status: r.status, counts: r.counts })),
     recipes: root.recipes,
     sections: root.sections,
   };

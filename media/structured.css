@@ -422,3 +422,40 @@ a.gutter:hover {
   gap: 0.3rem;
   margin-top: 0.3rem;
 }
+
+/* ---- raw mode ---- */
+
+.panel.whole {
+  padding: 0.25rem 0.5rem 0.5rem 0;
+}
+
+.code.raw .mark {
+  flex: none;
+  width: 1.5em;
+  text-align: center;
+}
+
+.code.raw .mark .status {
+  text-decoration: none;
+}
+
+.code.raw .line.header .text {
+  font-weight: 600;
+}
+
+.code.raw .diag .gutter {
+  width: 5em;
+}
+
+.line.flash {
+  animation: flash 1.5s ease-out;
+}
+
+@keyframes flash {
+  from {
+    background: var(--vscode-editor-findMatchHighlightBackground, rgba(255, 200, 0, 0.35));
+  }
+  to {
+    background: transparent;
+  }
+}
