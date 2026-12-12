@@ -22,6 +22,11 @@ const nonce = document.currentScript ? /** @type {HTMLScriptElement} */ (documen
   const scroll = { structured: 0, raw: 0, ...(saved.scroll || {}) };
   /** A line to scroll to and flash after the next draw (raw mode). */
   let reveal = null;
+  let revealSelects = false;
+  /** A new recipe to open, with the cursor in its body, once a render has it. */
+  let pendingRecipe = null;
+  /** A new module's section to show once a render has it. */
+  let pendingSection = null;
   let view = null;
 
   function persist() {
@@ -277,7 +282,21 @@ const nonce = document.currentScript ? /** @type {HTMLScriptElement} */ (documen
       r.private ? h("span", { class: "flag", title: "Private: not listed by `just --list`" }, icon("lock")) : null,
       r.signature ? h("code", { class: "signature" }, r.signature) : null,
       h("span", { class: "chip lang", title: r.linter ? `Linted by ${r.linter}` : "No linter plugin for this language" }, r.language),
-      r.groups.map((g) => h("span", { class: "chip group", title: "Group" }, g)),
+      r.groups.map((g) =>
+        h(
+          "button",
+          {
+            class: "chip group",
+            title: `Group ${g}: click to add a new recipe to it`,
+            onclick: (e) => {
+              e.stopPropagation();
+              post({ type: "newRecipe", file: r.file, group: g });
+            },
+            onkeydown: (e) => e.stopPropagation(),
+          },
+          g,
+        ),
+      ),
       r.aliases.length ? h("span", { class: "muted aliases", title: "Aliases" }, `alias ${r.aliases.join(", ")}`) : null,
       r.doc ? h("span", { class: "doc" }, r.doc) : h("span", { class: "doc" }),
       h(
@@ -349,12 +368,16 @@ const nonce = document.currentScript ? /** @type {HTMLScriptElement} */ (documen
         { class: "panel-actions" },
         s.counts.errors + s.counts.warnings ? h("span", { class: "muted counts" }, countsText(s.counts)) : null,
         h("span", { class: "chip" }, plural(countRecipes(s), "recipe")),
+        s.file ? button("", "add", `New recipe in ${s.subtitle}`, () => post({ type: "newRecipe", file: s.file })) : null,
         s.file
           ? button("Open file", "go-to-file", `Open ${s.subtitle}`, () => post({ type: "goto", file: s.file }))
           : h("span", { class: "chip missing" }, "not found"),
+        !s.file && s.missing
+          ? button("Create file", "new-file", `Create ${s.subtitle}`, () => post({ type: "createFile", path: s.missing, kind: s.kind, title: s.title }), "primary")
+          : null,
       ),
     );
-    const section = h("div", { class: `section ${s.kind}${isOpen ? " open" : ""}` }, head);
+    const section = h("div", { class: `section ${s.kind}${isOpen ? " open" : ""}`, "data-section": s.key }, head);
     if (isOpen) {
       section.append(
         h(
@@ -420,6 +443,8 @@ const nonce = document.currentScript ? /** @type {HTMLScriptElement} */ (documen
       h(
         "div",
         { class: "tools" },
+        button("Recipe", "add", "New recipe in this justfile", () => post({ type: "newRecipe", file: v.file })),
+        button("Module", "package", "New module: a `mod` line and its file", () => post({ type: "newModule", file: v.file })),
         v.fixable ? button(`Fix all ${v.fixable}`, "wrench", `Apply ${plural(v.fixable, "safe fix")} in this view`, () => post({ type: "fix" }), "primary") : null,
         mode === "structured" ? button("", "expand-all", "Expand all recipes", expandAll) : null,
         mode === "structured" ? button("", "collapse-all", "Collapse all recipes", collapseAll) : null,
@@ -480,6 +505,18 @@ const nonce = document.currentScript ? /** @type {HTMLScriptElement} */ (documen
     const focusKey = focused && focused.getAttribute("data-key");
     const focusEditor = [...editors].find(([, e]) => e.ed.view.hasFocus);
     used = new Set();
+    if (pendingRecipe && mode === "structured") {
+      const path = sectionsTo(v, (sc) => sc.recipes.some((r) => r.key === pendingRecipe.key));
+      if (path) {
+        path.forEach((k) => closedSections.delete(k));
+        openRecipes.add(pendingRecipe.key);
+      }
+    }
+    if (pendingSection) {
+      const path = sectionsTo(v, (sc) => sc.sections.some((x) => x.key === pendingSection));
+      if (path) path.forEach((k) => closedSections.delete(k));
+      closedSections.delete(pendingSection);
+    }
     const body = h("main", {});
     if (v.error) {
       body.append(h("div", { class: "banner error" }, icon("error"), h("span", {}, `just could not read this justfile: ${v.error}`)));
@@ -517,10 +554,44 @@ const nonce = document.currentScript ? /** @type {HTMLScriptElement} */ (documen
     }
     if (mode === "raw" && reveal !== null) {
       const line = reveal;
+      const select = revealSelects;
       reveal = null;
+      revealSelects = false;
       const raw = editors.get("raw");
-      if (raw) requestAnimationFrame(() => raw.ed.reveal(line));
+      if (raw) requestAnimationFrame(() => raw.ed.reveal(line, select));
     }
+    if (pendingRecipe && editors.has(pendingRecipe.key)) {
+      const { key, line } = pendingRecipe;
+      pendingRecipe = null;
+      save();
+      const e = editors.get(key);
+      requestAnimationFrame(() => {
+        const panel = app.querySelector(`[data-key="${CSS.escape(key)}"]`);
+        if (panel) panel.scrollIntoView({ block: "nearest" });
+        e.ed.reveal(line, true);
+      });
+    } else if (pendingRecipe && Date.now() > pendingRecipe.until) {
+      pendingRecipe = null;
+    }
+    if (pendingSection) {
+      const el = app.querySelector(`[data-section="${CSS.escape(pendingSection)}"]`);
+      if (el) {
+        pendingSection = null;
+        save();
+        el.scrollIntoView({ block: "start" });
+        el.classList.add("flash");
+      }
+    }
+  }
+
+  /** The keys of the sections down to the one where `has` is true, or null. */
+  function sectionsTo(sc, has, path = []) {
+    if (has(sc)) return path;
+    for (const s of sc.sections) {
+      const found = sectionsTo(s, has, [...path, s.key]);
+      if (found) return found;
+    }
+    return null;
   }
 
   let first = true;
@@ -543,6 +614,17 @@ const nonce = document.currentScript ? /** @type {HTMLScriptElement} */ (documen
           e.minVersion = Math.max(e.minVersion, m.version);
         }
       }
+    } else if (m && m.type === "focusRecipe") {
+      if (mode === "raw" && view && m.file === view.file) {
+        reveal = m.line;
+        revealSelects = true;
+      } else {
+        if (mode === "raw") setMode("structured");
+        pendingRecipe = { key: m.key, line: m.line, until: Date.now() + 5000 };
+      }
+    } else if (m && m.type === "focusSection") {
+      if (mode === "raw") setMode("structured");
+      pendingSection = m.key;
     } else if (m && m.type === "setMode") {
       setMode(m.mode === "raw" ? "raw" : "structured");
     }

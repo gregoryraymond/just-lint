@@ -13,6 +13,9 @@
   Open file, and a Raw | Structured toggle. The raw view shows the whole
   file with problems underlined and explained inline, and each recipe's
   status beside its header. Both views are editable, with VS Code's own undo, save and dirty state.
+- New recipe (in the justfile, an imported or module file, or a group) and
+  New module (the `mod` line and its file) from the structured view; Create
+  file for a module or import whose file is missing.
 - Linter plugins: any extension can lint recipes in its languages by
   declaring `contributes.justLinters`. Each recipe's language is worked out
   as just does (`set shell`, shebangs, `[script]`).

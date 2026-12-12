@@ -104,6 +104,8 @@ export interface SectionView {
   doc?: string;
   /** File to open; undefined when it was not found. */
   file?: string;
+  /** Where the file would be, when it was not found (for "Create file"). */
+  missing?: string;
   status: Status;
   counts: Counts;
   recipes: RecipeView[];
@@ -382,6 +384,7 @@ export function buildView(input: BuildInput): ViewModel {
       subtitle: path.relative(rootDir, shownPath) || path.basename(shownPath),
       doc,
       file,
+      missing: file ? undefined : shownPath,
       status: file ? statusOf(counts, (inner?.recipes ?? []).every((r) => r.linted)) : "unknown",
       counts,
       recipes: inner?.recipes ?? [],

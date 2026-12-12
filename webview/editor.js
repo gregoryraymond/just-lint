@@ -225,11 +225,14 @@ export function createEditor(options) {
       }
       view.dispatch(spec);
     },
-    /** Put the cursor on line `n` of the file, scroll it into view, and focus. */
-    reveal(n) {
+    /** Put the cursor on line `n` of the file (0-based), scroll it into view, and focus. */
+    reveal(n, selectLine = false) {
       const local = Math.min(Math.max(n - view.state.field(infoField).first + 1, 1), view.state.doc.lines);
       const line = view.state.doc.line(local);
-      view.dispatch({ selection: { anchor: line.from }, effects: EditorView.scrollIntoView(line.from, { y: "center" }) });
+      // `selectLine`: select the line's text after its indent, to type over it.
+      const indent = line.text.length - line.text.trimStart().length;
+      const selection = selectLine ? { anchor: line.from + indent, head: line.to } : { anchor: line.from };
+      view.dispatch({ selection, effects: EditorView.scrollIntoView(line.from, { y: "center" }) });
       view.focus();
     },
     destroy() {

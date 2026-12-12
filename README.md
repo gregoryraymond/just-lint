@@ -30,6 +30,16 @@ plugin for shell recipes.
   too, and modules can nest;
 - problems outside any recipe (settings, assignments) are listed under
   *Outside recipes*;
+- **+ Recipe** in the header adds a recipe to the justfile. It asks for a
+  name (checked: valid, not a keyword, not already a recipe or alias),
+  parameters and a doc comment. Then it opens the new panel with the
+  placeholder body selected, ready to type over. A section's `$(add)` button
+  adds one to that imported or module file. Clicking a group chip adds one in
+  that `[group]`;
+- **+ Module** adds a `mod` line (after the other `mod` and `import` lines)
+  and creates the module's file, as `name.just` or `name/mod.just`, with a
+  starter recipe. One undo takes back both. A module or import whose file
+  does not exist shows **Create file**;
 - the header shows the overall status, **Fix all**, Expand/Collapse all, and
   the linter plugins this justfile uses, with an install button for any that
   is not set up;

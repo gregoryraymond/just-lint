@@ -191,6 +191,20 @@ a:focus-visible {
   white-space: nowrap;
 }
 
+button.chip {
+  border: none;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+button.chip:hover {
+  outline: 1px solid var(--vscode-focusBorder);
+}
+
+.section.flash > .section-head {
+  animation: flash 1.5s ease-out;
+}
+
 .chip.lang {
   background: transparent;
   color: var(--muted);
@@ -465,4 +479,13 @@ body.vscode-light .tok-builtin {
   flex-wrap: wrap;
   gap: 0.3rem;
   margin-top: 0.3rem;
+}
+
+@keyframes flash {
+  from {
+    background: var(--vscode-editor-findMatchHighlightBackground, rgba(255, 200, 0, 0.35));
+  }
+  to {
+    background: transparent;
+  }
 }

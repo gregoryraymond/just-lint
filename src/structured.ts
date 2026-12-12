@@ -7,6 +7,7 @@ import * as os from "os";
 import * as path from "path";
 import { Module, Recipe, allRecipes } from "./model";
 import { dump, runRecipe, showRaw } from "./common";
+import { importStarter, moduleFileChoices, moduleInsertion, moduleStarter, nameProblem, recipeInsertion } from "./scaffold";
 import { Plugins } from "./plugins";
 import { ActionView, FileInfo, PlainDiag, RecipeView, SectionView, Severity, ViewModel, buildView, filesNeeded } from "./view";
 
@@ -43,6 +44,9 @@ type Message =
   | { type: "mode"; mode: Mode }
   | { type: "openText"; line?: number }
   | { type: "edit"; id: number; file: string; changes: Change[] }
+  | { type: "newRecipe"; file: string; group?: string }
+  | { type: "newModule"; file: string }
+  | { type: "createFile"; path: string; kind: "module" | "import"; title: string }
   | { type: "refresh" };
 
 /** A change typed in the view: replace lines/columns (0-based, UTF-16) of a file. */
@@ -113,6 +117,7 @@ class View implements vscode.Disposable {
   private async redump(): Promise<void> {
     // The view lists private recipes too: they are in the file.
     this.dumped = await dump(this.document.uri.fsPath, true);
+    this.forgetMissing();
     this.schedule(0);
   }
 
@@ -259,6 +264,101 @@ class View implements vscode.Disposable {
     void this.panel.webview.postMessage({ type: "applied", id, version: doc?.version ?? 0 });
   }
 
+  /** Ask for a recipe's name, parameters and doc, and add it at the end of `file`. */
+  private async newRecipe(file: string, group?: string): Promise<void> {
+    const doc = this.docs.get(path.resolve(file));
+    if (!doc) return;
+    const where = path.basename(file);
+    const name = await vscode.window.showInputBox({
+      title: `New recipe in ${where}${group ? `, group ${group}` : ""} (1/3)`,
+      prompt: "Its name, as you will run it: just <name>",
+      placeHolder: "build",
+      validateInput: (v) => nameProblem(v.trim(), doc.getText(), "recipe"),
+    });
+    if (name === undefined) return;
+    const params = await vscode.window.showInputBox({
+      title: `New recipe ${name.trim()} (2/3)`,
+      prompt: "Parameters, if any (Enter for none)",
+      placeHolder: `target="release" *flags`,
+      validateInput: (v) => (v.includes(":") && !/['"]/.test(v) ? "Parameters cannot contain `:` outside quotes" : undefined),
+    });
+    if (params === undefined) return;
+    const docComment = await vscode.window.showInputBox({
+      title: `New recipe ${name.trim()} (3/3)`,
+      prompt: "A doc comment, shown by `just --list` (Enter for none)",
+      placeHolder: "Build the project",
+    });
+    if (docComment === undefined) return;
+    const ins = recipeInsertion(doc.getText(), { name: name.trim(), params, doc: docComment, group });
+    const edit = new vscode.WorkspaceEdit();
+    edit.insert(doc.uri, new vscode.Position(ins.line, ins.col), ins.insert);
+    await vscode.workspace.applyEdit(edit);
+    void this.panel.webview.postMessage({ type: "focusRecipe", key: `${path.resolve(file)}#${name.trim()}`, file: path.resolve(file), line: ins.bodyLine });
+  }
+
+  /** Ask for a module's name and file, create the file, and add `mod name` to `file`. */
+  private async newModule(file: string): Promise<void> {
+    const doc = this.docs.get(path.resolve(file));
+    if (!doc) return;
+    const name = (
+      await vscode.window.showInputBox({
+        title: `New module in ${path.basename(file)} (1/3)`,
+        prompt: "Its name: its recipes run as just <name> <recipe>",
+        placeHolder: "tools",
+        validateInput: (v) => nameProblem(v.trim(), doc.getText(), "module"),
+      })
+    )?.trim();
+    if (!name) return;
+    const dir = path.dirname(file);
+    const choices = await Promise.all(
+      moduleFileChoices(name).map(async (c) => ({
+        ...c,
+        description: (await this.exists(path.join(dir, c.relative))) ? "exists: used as it is" : undefined,
+      })),
+    );
+    const where = await vscode.window.showQuickPick(choices, { title: `New module ${name} (2/3): where its recipes go` });
+    if (!where) return;
+    const docComment = await vscode.window.showInputBox({
+      title: `New module ${name} (3/3)`,
+      prompt: "A doc comment, shown by `just --list` (Enter for none)",
+      placeHolder: "Development tools",
+    });
+    if (docComment === undefined) return;
+    const target = vscode.Uri.file(path.join(dir, where.relative));
+    const ins = moduleInsertion(doc.getText(), name, docComment);
+    const edit = new vscode.WorkspaceEdit();
+    // One edit: a single undo takes back the `mod` line and the new file.
+    edit.createFile(target, { ignoreIfExists: true, contents: new TextEncoder().encode(moduleStarter(name)) });
+    edit.insert(doc.uri, new vscode.Position(ins.line, ins.col), ins.insert);
+    await vscode.workspace.applyEdit(edit);
+    this.forgetMissing();
+    this.schedule(0);
+    void this.panel.webview.postMessage({ type: "focusSection", key: `${path.resolve(file)}>mod:${name}` });
+  }
+
+  /** Create a module or imported file that a `mod` or `import` line names but that does not exist. */
+  private async createFile(p: string, contents: string): Promise<void> {
+    const edit = new vscode.WorkspaceEdit();
+    edit.createFile(vscode.Uri.file(p), { ignoreIfExists: true, contents: new TextEncoder().encode(contents) });
+    await vscode.workspace.applyEdit(edit);
+    this.forgetMissing();
+    this.schedule(0);
+  }
+
+  private async exists(p: string): Promise<boolean> {
+    try {
+      await vscode.workspace.fs.stat(vscode.Uri.file(p));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Look again for files that were not there (one may have just been created). */
+  private forgetMissing(): void {
+    for (const [p, d] of [...this.docs]) if (d === null) this.docs.delete(p);
+  }
+
   /** Imported and module files with unsaved edits from this view. */
   private dirtyOthers(): vscode.TextDocument[] {
     return [...this.docs.values()].filter((d): d is vscode.TextDocument => !!d && d !== this.document && d.isDirty);
@@ -361,6 +461,15 @@ class View implements vscode.Disposable {
           // Another justfile: open it in its own structured view.
           await vscode.commands.executeCommand("vscode.openWith", vscode.Uri.file(m.file), VIEW_TYPE);
         }
+        return;
+      case "newRecipe":
+        await this.newRecipe(m.file, m.group);
+        return;
+      case "newModule":
+        await this.newModule(m.file);
+        return;
+      case "createFile":
+        await this.createFile(m.path, m.kind === "module" ? moduleStarter(m.title) : importStarter());
         return;
       case "install": {
         const s = this.plugins.find(m.extension, m.id);
