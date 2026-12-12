@@ -162,3 +162,10 @@ export function pluginFor(language: string, plugins: { plugin: LinterPlugin; sta
   const rank = (s?: LinterStatus) => (s?.state === "ready" ? 0 : s?.state === "partial" ? 1 : 2);
   return covering.sort((a, b) => rank(a.status) - rank(b.status))[0];
 }
+
+/** The top-level setting sections an extension contributes (`justShellcheck` for `justShellcheck.executablePath`). */
+export function settingSections(packageJSON: unknown): string[] {
+  const c = (packageJSON as { contributes?: { configuration?: unknown } })?.contributes?.configuration;
+  const blocks = (Array.isArray(c) ? c : c ? [c] : []) as { properties?: Record<string, unknown> }[];
+  return [...new Set(blocks.flatMap((b) => Object.keys(b?.properties ?? {}).map((k) => k.split(".")[0])))];
+}

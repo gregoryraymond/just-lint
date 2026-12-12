@@ -58,6 +58,24 @@ async function poll<T>(what: string, get: () => Promise<T> | T, ok: (v: T) => bo
 
 const onDisk = () => fs.readFileSync(justfile, "utf8");
 
+/** just-lint's log (its Output channel), which VS Code writes under the user data folder. */
+function logs(): string {
+  const found: string[] = [];
+  const walk = (d: string) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (/just-lint/i.test(e.name) && e.name.endsWith(".log")) found.push(`--- ${p}\n${fs.readFileSync(p, "utf8")}`);
+    }
+  };
+  try {
+    walk(path.join(tmp, "user", "logs"));
+  } catch {
+    // No logs yet.
+  }
+  return found.join("\n") || "(no just-lint log found)";
+}
+
 /** Run a step; on failure keep a screenshot. */
 async function step(name: string, fn: () => Promise<void>): Promise<void> {
   try {
@@ -150,7 +168,7 @@ test("just-lint in VS Code", { timeout: 600_000 }, async (t) => {
         .catch(async (e) => {
           const plugins = await view.locator(".plugins").innerText().catch(() => "");
           const status = await view.locator('.recipe[data-key$="#build"] .panel-head .status').getAttribute("title").catch(() => "");
-          throw new Error(`${e}\nplugins: ${plugins}\nbuild: ${status}`);
+          throw new Error(`${e}\nplugins: ${plugins}\nbuild: ${status}\n${logs()}`);
         });
       await view.locator(".plugin-ready").filter({ hasText: "ShellCheck" }).waitFor();
       await view.locator('.recipe[data-key$="#check"] .panel-head').click();

@@ -297,7 +297,8 @@ async function offerSetup(context: vscode.ExtensionContext, plugins: Plugins, tr
 // ---- activation -------------------------------------------------------------------------
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
-  const plugins = new Plugins();
+  const log = vscode.window.createOutputChannel("just-lint", { log: true });
+  const plugins = new Plugins(log);
   const tree = new RecipeTree(plugins);
   const editor = new StructuredEditor(context, plugins);
   const view = vscode.window.createTreeView("justLint.recipes", { treeDataProvider: tree, showCollapseAll: true });
@@ -312,6 +313,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     void vscode.commands.executeCommand("setContext", "justLint.linterMissing", plugins.all.some((s) => s.status && s.status.state !== "ready"));
 
   context.subscriptions.push(
+    log,
     plugins,
     view,
     watcher,
@@ -322,8 +324,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.workspace.onDidChangeWorkspaceFolders(refreshSoon),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("justLint")) refreshSoon();
-      // Linter settings can change whether a plugin works.
-      if (!e.affectsConfiguration("justLint") && !e.affectsConfiguration("editor")) void plugins.refresh();
+      // A plugin's own settings (such as its executable's path) can change whether it works.
+      if (plugins.affects(e)) plugins.refreshSoon();
     }),
     vscode.window.registerCustomEditorProvider(VIEW_TYPE, editor, {
       webviewOptions: { retainContextWhenHidden: true },

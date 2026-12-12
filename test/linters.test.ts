@@ -10,6 +10,7 @@ import {
   linterPlugins,
   normalizeInterpreter,
   pluginFor,
+  settingSections,
   shebangProgram,
 } from "../src/linters";
 import { parseStructure } from "../src/structure";
@@ -190,4 +191,10 @@ test("agrees with the interpreter just runs", { skip: !haveJust() }, () => {
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("setting sections of a plugin extension", () => {
+  assert.deepEqual(settingSections({ contributes: { configuration: { properties: { "justShellcheck.executablePath": {}, "justShellcheck.shellcheckPath": {} } } } }), ["justShellcheck"]);
+  assert.deepEqual(settingSections({ contributes: { configuration: [{ properties: { "a.x": {} } }, { properties: { "b.y": {} } }] } }), ["a", "b"]);
+  assert.deepEqual(settingSections({}), []);
 });

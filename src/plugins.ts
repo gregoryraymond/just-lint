@@ -3,7 +3,7 @@
 // through the commands they declare. See `linters.ts` for the contract.
 
 import * as vscode from "vscode";
-import { LinterPlugin, LinterStatus, linterPlugins } from "./linters";
+import { LinterPlugin, LinterStatus, linterPlugins, settingSections } from "./linters";
 
 export interface PluginState {
   plugin: LinterPlugin;
@@ -21,17 +21,34 @@ export class Plugins implements vscode.Disposable {
   private states: PluginState[] = [];
   private readonly subscription: vscode.Disposable;
 
-  constructor() {
-    this.subscription = vscode.extensions.onDidChange(() => void this.refresh());
+  constructor(private readonly log: vscode.LogOutputChannel) {
+    this.subscription = vscode.extensions.onDidChange(() => this.refreshSoon());
   }
 
   get all(): PluginState[] {
     return this.states;
   }
 
+  private timer?: NodeJS.Timeout;
+
+  /** Refresh once a burst of changes (extensions starting, settings) is over. */
+  refreshSoon(): void {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => void this.refresh(), 500);
+  }
+
+  /** Whether a settings change touches a plugin extension's own settings. */
+  affects(e: vscode.ConfigurationChangeEvent): boolean {
+    return this.states.some((s) => settingSections(vscode.extensions.getExtension(s.plugin.extension)?.packageJSON).some((k) => e.affectsConfiguration(k)));
+  }
+
   /** Find the plugins, then ask each one for its status. */
   async refresh(): Promise<void> {
     const found = vscode.extensions.all.flatMap((e) => linterPlugins(e.id, e.packageJSON));
+    this.log.info(
+      `Linter plugins: ${found.map((p) => `${p.name} (${p.extension}: ${p.languages.join(", ")})`).join("; ") || "none"}` +
+        ` among ${vscode.extensions.all.length} extensions`,
+    );
     const previous = new Map(this.states.map((s) => [`${s.plugin.extension}/${s.plugin.id}`, s.status]));
     this.states = found.map((plugin) => ({ plugin, status: previous.get(`${plugin.extension}/${plugin.id}`) }));
     this.changed.fire();
@@ -50,9 +67,11 @@ export class Plugins implements vscode.Disposable {
       try {
         const result = await vscode.commands.executeCommand<unknown>(s.plugin.commands.status);
         s.status = isStatus(result) ? result : { state: "missing", summary: "did not report its status" };
+        this.log.info(`${s.plugin.name}: ${s.status.state}, ${s.status.summary}`);
         return;
       } catch (e) {
         // Once more after a moment: an extension can still be starting.
+        this.log.warn(`${s.plugin.name}: asking for its status failed: ${e}`);
         if (attempt === 0) {
           await new Promise((r) => setTimeout(r, 1500));
           continue;
@@ -92,7 +111,9 @@ export class Plugins implements vscode.Disposable {
   }
 
   dispose(): void {
+    clearTimeout(this.timer);
     this.subscription.dispose();
     this.changed.dispose();
   }
 }
+
