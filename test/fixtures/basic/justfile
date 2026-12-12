@@ -1,0 +1,29 @@
+mod tools
+import 'common.just'
+
+# Build the project
+[group('dev')]
+build target="release" *flags:
+    @echo "build {{target}} {{flags}}"
+
+[group('dev')]
+[group('ci')]
+[doc('Run the tests')]
+test $filter='': build
+    @echo "test [$filter]"
+
+[private]
+helper:
+    true
+
+_hidden:
+    true
+
+alias b := build
+
+deploy env +hosts:
+    @echo "deploy {{env}} to {{hosts}}"
+
+[arg('force', long='force', value='--force')]
+clean force='':
+    @echo "clean [{{force}}]"

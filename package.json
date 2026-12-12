@@ -1,0 +1,227 @@
+{
+  "name": "just-lint",
+  "displayName": "just-lint",
+  "description": "Browse, group and run your justfile recipes, and lint their shell code with just-shellcheck",
+  "version": "0.1.0",
+  "publisher": "gregoryraymond",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gregoryraymond/just-lint"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Linters",
+    "Other"
+  ],
+  "keywords": [
+    "just",
+    "justfile",
+    "recipes",
+    "tasks",
+    "shellcheck",
+    "lint"
+  ],
+  "main": "./out/src/extension.js",
+  "extensionDependencies": [
+    "gregoryraymond.just-shellcheck"
+  ],
+  "activationEvents": [
+    "workspaceContains:**/[jJ]ustfile",
+    "workspaceContains:**/JUSTFILE",
+    "workspaceContains:**/.justfile",
+    "onTaskType:just"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "just",
+          "title": "Just",
+          "icon": "media/just.svg"
+        }
+      ]
+    },
+    "views": {
+      "just": [
+        {
+          "id": "justLint.recipes",
+          "name": "Recipes",
+          "icon": "media/just.svg",
+          "contextualTitle": "Just"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "justLint.recipes",
+        "contents": "`just` was not found. Install it to see and run your recipes.\n[Install just](https://just.systems/man/en/packages.html)\nAlready installed somewhere else? Set `justLint.justPath`.\n[Open Settings](command:workbench.action.openSettings?%5B%22justLint.justPath%22%5D)",
+        "when": "justLint.state == noJust"
+      },
+      {
+        "view": "justLint.recipes",
+        "contents": "No justfile in this workspace.\n[Learn about just](https://just.systems/man/en/)",
+        "when": "justLint.state == noJustfile"
+      }
+    ],
+    "commands": [
+      {
+        "command": "justLint.refresh",
+        "title": "Refresh Recipes",
+        "category": "just-lint",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "justLint.run",
+        "title": "Run Recipe",
+        "category": "just-lint",
+        "icon": "$(play)"
+      },
+      {
+        "command": "justLint.runWithArgs",
+        "title": "Run Recipe with Arguments...",
+        "category": "just-lint",
+        "icon": "$(debug-alt)"
+      },
+      {
+        "command": "justLint.open",
+        "title": "Go to Recipe",
+        "category": "just-lint",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "justLint.installLinter",
+        "title": "Install Shell Linting (just-shellcheck)",
+        "category": "just-lint",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "justLint.lintJustfile",
+        "title": "Lint Justfile",
+        "category": "just-lint",
+        "icon": "$(checklist)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "justLint.installLinter",
+          "when": "view == justLint.recipes && justLint.linterMissing",
+          "group": "navigation@1"
+        },
+        {
+          "command": "justLint.run",
+          "when": "view == justLint.recipes",
+          "group": "navigation@2"
+        },
+        {
+          "command": "justLint.refresh",
+          "when": "view == justLint.recipes",
+          "group": "navigation@3"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "justLint.run",
+          "when": "view == justLint.recipes && viewItem =~ /^recipe/",
+          "group": "inline@1"
+        },
+        {
+          "command": "justLint.runWithArgs",
+          "when": "view == justLint.recipes && viewItem =~ /^recipe\\.(optionalArgs|args)$/",
+          "group": "inline@2"
+        },
+        {
+          "command": "justLint.run",
+          "when": "view == justLint.recipes && viewItem =~ /^recipe/",
+          "group": "1_run@1"
+        },
+        {
+          "command": "justLint.runWithArgs",
+          "when": "view == justLint.recipes && viewItem =~ /^recipe/",
+          "group": "1_run@2"
+        },
+        {
+          "command": "justLint.open",
+          "when": "view == justLint.recipes && viewItem =~ /^recipe/",
+          "group": "2_go@1"
+        },
+        {
+          "command": "justLint.lintJustfile",
+          "when": "view == justLint.recipes && viewItem == justfile",
+          "group": "inline@1"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "justLint.open",
+          "when": "false"
+        },
+        {
+          "command": "justLint.lintJustfile",
+          "when": "false"
+        }
+      ]
+    },
+    "taskDefinitions": [
+      {
+        "type": "just",
+        "required": [
+          "recipe"
+        ],
+        "properties": {
+          "recipe": {
+            "type": "string",
+            "description": "The recipe to run, e.g. `build` or `tools::lint`."
+          },
+          "justfile": {
+            "type": "string",
+            "description": "The justfile, relative to the workspace folder (default: `justfile`)."
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Everything after `just`: the recipe path and its arguments. Default: the recipe."
+          }
+        }
+      }
+    ],
+    "configuration": {
+      "title": "just-lint",
+      "properties": {
+        "justLint.justPath": {
+          "type": "string",
+          "default": "just",
+          "description": "Path of the `just` executable.",
+          "scope": "machine-overridable"
+        },
+        "justLint.showPrivate": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Show private recipes (`[private]`, or names starting with `_`)."
+        },
+        "justLint.promptToInstallLinter": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Offer to install `just-shellcheck` when a workspace has justfiles and it is not installed."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "test": "tsc -p ./ && node --test \"out/test/*.test.js\"",
+    "package": "vsce package"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^3.0.0",
+    "typescript": "^5.4.0"
+  }
+}
