@@ -3,3 +3,5 @@ out/
 *.vsix
 media/codicons/
 media/dist/
+.vscode-test/
+e2e-artifacts/

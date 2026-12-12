@@ -267,30 +267,19 @@
         "priority": "default",
         "selector": [
           {
-            "filenamePattern": "justfile"
-          },
-          {
-            "filenamePattern": "Justfile"
-          },
-          {
-            "filenamePattern": "JUSTFILE"
-          },
-          {
-            "filenamePattern": ".justfile"
-          },
-          {
-            "filenamePattern": "*.just"
+            "filenamePattern": "{justfile,Justfile,JUSTFILE,.justfile,*.just}"
           }
         ]
       }
     ]
   },
   "scripts": {
-    "compile": "node scripts/copy-codicons.js && node scripts/build-webview.js && tsc -p ./",
+    "compile": "node scripts/copy-codicons.js && tsc -p webview && node scripts/build-webview.js && tsc -p ./",
     "watch": "tsc -watch -p ./",
     "test": "npm run compile && node --test \"out/test/*.test.js\"",
     "vscode:prepublish": "npm run compile",
-    "package": "vsce package"
+    "package": "vsce package",
+    "test:e2e": "npm run compile && node --test --test-concurrency=1 \"out/test/e2e/*.e2e.js\""
   },
   "devDependencies": {
     "@codemirror/commands": "^6.11.2",
@@ -302,8 +291,10 @@
     "@types/node": "^20.0.0",
     "@types/vscode": "^1.85.0",
     "@vscode/codicons": "^0.0.46-24",
+    "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "^3.0.0",
     "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.0",
     "typescript": "^5.4.0"
   }
 }

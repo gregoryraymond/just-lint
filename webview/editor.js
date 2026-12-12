@@ -33,6 +33,7 @@ const fromDocument = Annotation.define();
  * recipe headers (raw mode).
  * @typedef {{ first: number, lines: any[], headers: any[] }} Info
  */
+/** @type {import("@codemirror/state").StateEffectType<Info>} */
 const setInfo = StateEffect.define();
 
 const infoField = StateField.define({
@@ -158,6 +159,8 @@ export function createEditor(options) {
     highlightActiveLineGutter(),
     highlightSpecialChars(),
     drawSelection(),
+    // Wrap long lines: no sideways scrolling, and problem blocks fit the panel.
+    EditorView.lineWrapping,
     highlightActiveLine(),
     StreamLanguage.define(shell),
     syntaxHighlighting(classHighlighter),

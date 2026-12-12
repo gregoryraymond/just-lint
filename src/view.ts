@@ -428,3 +428,17 @@ export function buildView(input: BuildInput): ViewModel {
     sections: root.sections,
   };
 }
+
+/**
+ * Whether a quick fix titled `title`, found for a diagnostic with code `code`,
+ * is that diagnostic's, when the provider did not say. Titles that name a code
+ * (`Fix: apply the fix for SC2086`, `Disable JS003 for this line`) name their
+ * diagnostic's; `nearCodes` are the codes of the diagnostics the provider saw.
+ */
+export function actionMatchesCode(title: string, code: string, nearCodes: string[]): boolean {
+  const token = (c: string) => c.split(/\s+/)[0];
+  const mentions = (c: string) => token(c) !== "" && new RegExp(`(^|[^\\w])${token(c).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\w])`).test(title);
+  if (mentions(code)) return true;
+  // It names another diagnostic's code: it is that one's.
+  return !nearCodes.some((c) => token(c) !== token(code) && mentions(c));
+}

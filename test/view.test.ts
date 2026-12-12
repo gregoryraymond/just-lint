@@ -3,7 +3,7 @@ import * as assert from "node:assert/strict";
 import * as path from "node:path";
 import { linterPlugins, LinterStatus } from "../src/linters";
 import { buildModule, DumpModule } from "../src/model";
-import { ActionView, buildView, FileInfo, filesNeeded, moduleCandidates, PlainDiag } from "../src/view";
+import { ActionView, actionMatchesCode, buildView, FileInfo, filesNeeded, moduleCandidates, PlainDiag } from "../src/view";
 
 const root = "/p/justfile";
 const files: Record<string, string> = {
@@ -187,4 +187,16 @@ test("the raw mode has every line of the file, its problems, and each recipe's s
       [8, "py", "unknown"],
     ],
   );
+});
+
+test("quick fixes without their diagnostics go to the diagnostic their title names", () => {
+  const near = ["SC2086", "JS003 undefined-variable"];
+  assert.equal(actionMatchesCode("Fix: apply the fix for SC2086", "SC2086", near), true);
+  assert.equal(actionMatchesCode("Disable SC2086 for this line", "JS003 undefined-variable", near), false);
+  assert.equal(actionMatchesCode("Disable JS003 for recipe `x`", "JS003 undefined-variable", near), true);
+  // No code named: every diagnostic there.
+  assert.equal(actionMatchesCode("Quote it", "SC2086", near), true);
+  // A longer code is not a match for a shorter one.
+  assert.equal(actionMatchesCode("Disable SC20860 for this line", "SC2086", ["SC2086"]), true);
+  assert.equal(actionMatchesCode("Disable SC20860 for this line", "SC2086", ["SC2086", "SC20860"]), false);
 });

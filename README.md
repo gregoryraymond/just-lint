@@ -198,6 +198,17 @@ npm test          # compiles, then runs the tests (some run real `just`)
 npx vsce package  # builds just-lint-<version>.vsix
 ```
 
+`npm run test:e2e` runs the end-to-end test. It downloads VS Code, loads
+just-lint and the just-shellcheck extension, and drives them with
+Playwright: it opens a justfile, waits for real just-shellcheck findings,
+then applies a fix, undoes it, edits and saves, uses the raw view, runs a
+recipe and adds one. It needs `just`, `shellcheck`, a display (`xvfb-run -a`
+on Linux), and a just-shellcheck checkout next to this one (or in
+`JUST_SHELLCHECK_REPO`) that is built (`cargo build`) with its extension
+compiled (`npm ci && npm run compile` in `editors/vscode`).
+`VSCODE_EXECUTABLE` uses a VS Code you already have. `E2E_ARTIFACTS` is a
+folder for screenshots. CI runs it on every push.
+
 These files use no VS Code APIs and are tested, some against real `just`
 output (set `JUST_LINT_REQUIRE_JUST=1` to fail rather than skip when `just`
 is missing, as CI does):

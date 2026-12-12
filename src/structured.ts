@@ -9,7 +9,7 @@ import { Module, Recipe, allRecipes } from "./model";
 import { dump, runRecipe, showRaw } from "./common";
 import { importStarter, moduleFileChoices, moduleInsertion, moduleStarter, nameProblem, recipeInsertion } from "./scaffold";
 import { Plugins } from "./plugins";
-import { ActionView, FileInfo, PlainDiag, RecipeView, SectionView, Severity, ViewModel, buildView, filesNeeded } from "./view";
+import { ActionView, FileInfo, PlainDiag, RecipeView, SectionView, Severity, ViewModel, actionMatchesCode, buildView, filesNeeded } from "./view";
 
 export const VIEW_TYPE = "justLint.structured";
 
@@ -31,6 +31,17 @@ function codeOf(d: vscode.Diagnostic): string {
 
 function sameDiagnostic(a: vscode.Diagnostic, b: vscode.Diagnostic): boolean {
   return a.range.isEqual(b.range) && a.message === b.message && codeOf(a) === codeOf(b);
+}
+
+/**
+ * Whether a quick fix found for `d`'s range is `d`'s. `vscode.executeCodeActionProvider`
+ * does not return an action's diagnostics, so when they are missing, an action
+ * that names a code (`Disable SC2086 ...`) belongs to the diagnostics with that
+ * code, and one that names none to every diagnostic `near` the range.
+ */
+export function actionIsFor(action: vscode.CodeAction, d: vscode.Diagnostic, near: vscode.Diagnostic[]): boolean {
+  if (action.diagnostics?.length) return action.diagnostics.some((x) => sameDiagnostic(x, d));
+  return actionMatchesCode(action.title, codeOf(d), near.map(codeOf));
 }
 
 /** Messages from the webview. */
@@ -93,6 +104,10 @@ class View implements vscode.Disposable {
     this.disposables.push(
       panel.webview.onDidReceiveMessage((m: Message) => void this.receive(m)),
       vscode.workspace.onDidChangeTextDocument((e) => this.docs.get(e.document.uri.fsPath) === e.document && this.schedule(250)),
+      // Ctrl+S right after typing: save what was typed, not what was applied so far.
+      vscode.workspace.onWillSaveTextDocument((e) => {
+        if (this.docs.get(e.document.uri.fsPath) === e.document) e.waitUntil(this.edits);
+      }),
       vscode.workspace.onDidSaveTextDocument((d) => {
         if (this.docs.get(d.uri.fsPath) !== d) return;
         // Imported and module files edited here have no tab of their own:
@@ -233,16 +248,19 @@ class View implements vscode.Disposable {
         } catch {
           return;
         }
+        const ids = q.ids.map((id) => ({ id, diagnostic: this.diags.get(id)!.diagnostic }));
+        // Every diagnostic the providers were told about: those touching the range.
+        const near = vscode.languages.getDiagnostics(q.uri).filter((d) => d.range.intersection(q.range));
         for (const a of found ?? []) {
           // A bare Command (its `command` is a string) has no diagnostics.
           if (typeof (a as vscode.Command).command === "string") continue;
           const action = a as vscode.CodeAction;
-          for (const id of q.ids) {
-            const d = this.diags.get(id)!.diagnostic;
-            if (!action.diagnostics?.some((x) => sameDiagnostic(x, d))) continue;
+          for (const { id } of ids.filter(({ diagnostic }) => actionIsFor(action, diagnostic, near))) {
+            const list = this.actionsByDiag.get(id) ?? [];
+            // The same action from two registrations of one provider.
+            if (list.some((x) => x.title === action.title)) continue;
             const actionId = `a${n++}`;
             this.actions.set(actionId, action);
-            const list = this.actionsByDiag.get(id) ?? [];
             list.push({ id: actionId, title: action.title, preferred: !!action.isPreferred && !!action.edit });
             this.actionsByDiag.set(id, list);
           }

@@ -26,3 +26,45 @@ jobs:
         with:
           name: vsix
           path: "*.vsix"
+
+  e2e:
+    name: VS Code end-to-end (Playwright)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # The shell linter plugin, and the just-shellcheck it runs.
+      - uses: actions/checkout@v4
+        with:
+          repository: gregoryraymond/just-shellcheck
+          path: just-shellcheck
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: just-shellcheck
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            just-shellcheck/editors/vscode/package-lock.json
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just
+      - run: sudo apt-get update && sudo apt-get install -y shellcheck xvfb
+      - run: cargo build
+        working-directory: just-shellcheck
+      - run: npm ci --no-audit --no-fund && npm run compile
+        working-directory: just-shellcheck/editors/vscode
+      - run: npm ci --no-audit --no-fund
+      # Downloads VS Code (stable) and drives it with Playwright.
+      - run: xvfb-run -a npm run test:e2e
+        env:
+          JUST_SHELLCHECK_REPO: ${{ github.workspace }}/just-shellcheck
+          E2E_ARTIFACTS: ${{ github.workspace }}/e2e-artifacts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-screenshots
+          path: e2e-artifacts
+          if-no-files-found: ignore

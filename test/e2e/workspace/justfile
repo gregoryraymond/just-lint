@@ -1,0 +1,21 @@
+mod tools
+
+# Build the project
+build:
+    @echo "built"
+
+# Lists the files
+files dir=".":
+    ls {{dir}}
+
+# Clean up
+clean:
+    rm -rf $TARGET_DIR/cache
+
+# Writes a marker file
+mark:
+    touch ran-mark.txt
+
+# Says whether this is CI
+check:
+    if [ "$CI" == "true" ]; then echo ci; fi
