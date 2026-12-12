@@ -122,6 +122,9 @@ test("just-lint in VS Code", { timeout: 600_000 }, async (t) => {
       `--extensionDevelopmentPath=${plugin}`,
       `--user-data-dir=${user}`,
       `--extensions-dir=${path.join(tmp, "extensions")}`,
+      // Only the extensions under test: none installed from the Marketplace
+      // (such as a published just-shellcheck taking the place of the checkout).
+      "--disable-extensions",
       "--disable-workspace-trust",
       "--skip-welcome",
       "--skip-release-notes",

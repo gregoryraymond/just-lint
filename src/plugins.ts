@@ -47,7 +47,15 @@ export class Plugins implements vscode.Disposable {
     const found = vscode.extensions.all.flatMap((e) => linterPlugins(e.id, e.packageJSON));
     this.log.info(
       `Linter plugins: ${found.map((p) => `${p.name} (${p.extension}: ${p.languages.join(", ")})`).join("; ") || "none"}` +
-        ` among ${vscode.extensions.all.length} extensions`,
+        ` among ${vscode.extensions.all.length} extensions` +
+        (found.length
+          ? ""
+          : ` (just-related: ${
+              vscode.extensions.all
+                .filter((e) => /just/i.test(e.id))
+                .map((e) => `${e.id}@${e.packageJSON?.version} in ${e.extensionPath}`)
+                .join("; ") || "none"
+            })`),
     );
     const previous = new Map(this.states.map((s) => [`${s.plugin.extension}/${s.plugin.id}`, s.status]));
     this.states = found.map((plugin) => ({ plugin, status: previous.get(`${plugin.extension}/${plugin.id}`) }));
