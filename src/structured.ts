@@ -1,0 +1,399 @@
+// The structured view of a justfile: a custom text editor whose webview shows
+// recipes as collapsible panels, modules and imports as sections, and the
+// diagnostics and quick fixes of the linter plugins inline.
+
+import * as vscode from "vscode";
+import * as os from "os";
+import * as path from "path";
+import { Module, Recipe, allRecipes } from "./model";
+import { dump, runRecipe, showRaw } from "./common";
+import { Plugins } from "./plugins";
+import { ActionView, FileInfo, PlainDiag, RecipeView, SectionView, Severity, ViewModel, buildView, filesNeeded } from "./view";
+
+export const VIEW_TYPE = "justLint.structured";
+
+/** Most diagnostics a view asks quick fixes for (each is a provider call). */
+const MAX_ACTION_QUERIES = 400;
+
+const SEVERITY: Record<vscode.DiagnosticSeverity, Severity> = {
+  [vscode.DiagnosticSeverity.Error]: "error",
+  [vscode.DiagnosticSeverity.Warning]: "warning",
+  [vscode.DiagnosticSeverity.Information]: "info",
+  [vscode.DiagnosticSeverity.Hint]: "hint",
+};
+
+function codeOf(d: vscode.Diagnostic): string {
+  const c = d.code;
+  if (c === undefined) return "";
+  return typeof c === "object" ? String(c.value) : String(c);
+}
+
+function sameDiagnostic(a: vscode.Diagnostic, b: vscode.Diagnostic): boolean {
+  return a.range.isEqual(b.range) && a.message === b.message && codeOf(a) === codeOf(b);
+}
+
+/** Messages from the webview. */
+type Message =
+  | { type: "ready" }
+  | { type: "run"; key: string; prompt: boolean }
+  | { type: "fix"; key?: string }
+  | { type: "action"; id: string }
+  | { type: "goto"; file: string; line?: number }
+  | { type: "install"; extension: string; id: string }
+  | { type: "raw" }
+  | { type: "refresh" };
+
+/** One open structured view. */
+class View implements vscode.Disposable {
+  private readonly disposables: vscode.Disposable[] = [];
+  /** Documents of the files the view reads, by path (null: not there). */
+  private readonly docs = new Map<string, vscode.TextDocument | null>();
+  private dumped: { module?: Module; error?: string } = {};
+  private diags = new Map<string, { uri: vscode.Uri; diagnostic: vscode.Diagnostic }>();
+  private actions = new Map<string, vscode.CodeAction>();
+  private actionsByDiag = new Map<string, ActionView[]>();
+  private model?: ViewModel;
+  private timer?: NodeJS.Timeout;
+  private rendering = false;
+  private again = false;
+  private ready = false;
+
+  constructor(
+    private readonly document: vscode.TextDocument,
+    private readonly panel: vscode.WebviewPanel,
+    private readonly extensionUri: vscode.Uri,
+    private readonly plugins: Plugins,
+  ) {
+    this.docs.set(document.uri.fsPath, document);
+    panel.webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(extensionUri, "media")] };
+    panel.webview.html = this.html();
+    this.disposables.push(
+      panel.webview.onDidReceiveMessage((m: Message) => void this.receive(m)),
+      vscode.workspace.onDidChangeTextDocument((e) => this.docs.get(e.document.uri.fsPath) === e.document && this.schedule(250)),
+      vscode.workspace.onDidSaveTextDocument((d) => {
+        if (this.docs.get(d.uri.fsPath) === d) void this.redump();
+      }),
+      vscode.languages.onDidChangeDiagnostics((e) => {
+        if (e.uris.some((u) => this.docs.get(u.fsPath))) this.schedule(150);
+      }),
+      plugins.onDidChange(() => this.schedule(0)),
+    );
+    void this.redump();
+    // Linter plugins lint documents as they open; ask in case this one was open before they started.
+    void plugins.lint(document.uri);
+  }
+
+  refresh(): void {
+    void this.redump();
+  }
+
+  private async redump(): Promise<void> {
+    // The view lists private recipes too: they are in the file.
+    this.dumped = await dump(this.document.uri.fsPath, true);
+    this.schedule(0);
+  }
+
+  private schedule(ms: number): void {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => void this.render(), ms);
+  }
+
+  private async load(p: string): Promise<void> {
+    if (this.docs.has(p)) return;
+    this.docs.set(p, null);
+    try {
+      const stat = await vscode.workspace.fs.stat(vscode.Uri.file(p));
+      if (stat.type & vscode.FileType.Directory) return;
+      // Opening the document lets the linter plugins lint it.
+      this.docs.set(p, await vscode.workspace.openTextDocument(vscode.Uri.file(p)));
+    } catch {
+      // Not there: a module candidate that does not exist.
+    }
+  }
+
+  private fileInfo(p: string): FileInfo | undefined {
+    const doc = this.docs.get(p);
+    if (!doc) return undefined;
+    const diagnostics: PlainDiag[] = vscode.languages.getDiagnostics(doc.uri).map((d, i) => {
+      const id = `${p}#${i}`;
+      this.diags.set(id, { uri: doc.uri, diagnostic: d });
+      return {
+        id,
+        line: d.range.start.line,
+        col: d.range.start.character,
+        endLine: d.range.end.line,
+        endCol: d.range.end.character,
+        severity: SEVERITY[d.severity],
+        code: codeOf(d),
+        message: d.message,
+        source: d.source,
+      };
+    });
+    return { path: p, text: doc.getText(), diagnostics };
+  }
+
+  private async render(): Promise<void> {
+    if (this.rendering) {
+      this.again = true;
+      return;
+    }
+    this.rendering = true;
+    try {
+      do {
+        this.again = false;
+        await this.renderOnce();
+      } while (this.again);
+    } finally {
+      this.rendering = false;
+    }
+  }
+
+  private async renderOnce(): Promise<void> {
+    const home = os.homedir();
+    // Load every file the view reads: imports and modules, then theirs.
+    for (let round = 0; round < 8; round++) {
+      const root = this.fileInfo(this.document.uri.fsPath)!;
+      const needed = filesNeeded(root, this.dumped.module, (p) => this.fileInfo(p), home).filter((p) => !this.docs.has(p));
+      if (!needed.length) break;
+      await Promise.all(needed.map((p) => this.load(p)));
+    }
+    this.diags = new Map();
+    const files = new Map<string, FileInfo>();
+    for (const p of this.docs.keys()) {
+      const f = this.fileInfo(p);
+      if (f) files.set(p, f);
+    }
+    await this.loadActions();
+    this.model = buildView({
+      root: files.get(this.document.uri.fsPath)!,
+      dump: this.dumped.module,
+      error: this.dumped.error,
+      dirty: this.document.isDirty,
+      plugins: this.plugins.all,
+      platform: process.platform,
+      file: (p) => files.get(p),
+      actions: (id) => this.actionsByDiag.get(id) ?? [],
+      home,
+    });
+    this.post();
+  }
+
+  /** Ask the code action providers for the quick fixes of each diagnostic. */
+  private async loadActions(): Promise<void> {
+    this.actions = new Map();
+    this.actionsByDiag = new Map();
+    const queries = [...this.diags.entries()].slice(0, MAX_ACTION_QUERIES);
+    // One query per range: diagnostics on the same range share it.
+    const byRange = new Map<string, { uri: vscode.Uri; range: vscode.Range; ids: string[] }>();
+    for (const [id, { uri, diagnostic }] of queries) {
+      const k = `${uri.fsPath}:${diagnostic.range.start.line}:${diagnostic.range.start.character}:${diagnostic.range.end.line}:${diagnostic.range.end.character}`;
+      const q = byRange.get(k) ?? { uri, range: diagnostic.range, ids: [] };
+      q.ids.push(id);
+      byRange.set(k, q);
+    }
+    let n = 0;
+    await Promise.all(
+      [...byRange.values()].map(async (q) => {
+        let found: (vscode.CodeAction | vscode.Command)[] | undefined;
+        try {
+          found = await vscode.commands.executeCommand<(vscode.CodeAction | vscode.Command)[]>(
+            "vscode.executeCodeActionProvider",
+            q.uri,
+            q.range,
+            vscode.CodeActionKind.QuickFix.value,
+          );
+        } catch {
+          return;
+        }
+        for (const a of found ?? []) {
+          // A bare Command (its `command` is a string) has no diagnostics.
+          if (typeof (a as vscode.Command).command === "string") continue;
+          const action = a as vscode.CodeAction;
+          for (const id of q.ids) {
+            const d = this.diags.get(id)!.diagnostic;
+            if (!action.diagnostics?.some((x) => sameDiagnostic(x, d))) continue;
+            const actionId = `a${n++}`;
+            this.actions.set(actionId, action);
+            const list = this.actionsByDiag.get(id) ?? [];
+            list.push({ id: actionId, title: action.title, preferred: !!action.isPreferred && !!action.edit });
+            this.actionsByDiag.set(id, list);
+          }
+        }
+      }),
+    );
+  }
+
+  private post(): void {
+    if (this.ready && this.model) {
+      void this.panel.webview.postMessage({ type: "render", view: this.model });
+    }
+  }
+
+  private findRecipe(key: string): RecipeView | undefined {
+    const search = (sc: { recipes: RecipeView[]; sections: SectionView[] }): RecipeView | undefined =>
+      sc.recipes.find((r) => r.key === key) ?? sc.sections.map(search).find(Boolean);
+    return this.model && search(this.model);
+  }
+
+  private everyRecipe(): RecipeView[] {
+    const all = (sc: { recipes: RecipeView[]; sections: SectionView[] }): RecipeView[] => [...sc.recipes, ...sc.sections.flatMap(all)];
+    return this.model ? all(this.model) : [];
+  }
+
+  /** The recipe as `just --dump` knows it, or a bare one from the source. */
+  private dumpedRecipe(view: RecipeView): Recipe {
+    const known = this.dumped.module && allRecipes(this.dumped.module).find((r) => r.path.join("::") === view.path.join("::"));
+    return (
+      known ?? {
+        name: view.name,
+        path: view.path,
+        groups: [],
+        private: view.private,
+        parameters: [],
+        dependencies: [],
+        aliases: [],
+        isDefault: false,
+      }
+    );
+  }
+
+  private async receive(m: Message): Promise<void> {
+    switch (m.type) {
+      case "ready":
+        this.ready = true;
+        this.post();
+        return;
+      case "refresh":
+        await Promise.all([this.plugins.refresh(), this.redump()]);
+        return;
+      case "raw":
+        await showRaw(this.document.uri);
+        return;
+      case "run": {
+        const r = this.findRecipe(m.key);
+        if (!r) return;
+        if (this.document.isDirty) await this.document.save();
+        await runRecipe(this.document.uri, this.dumpedRecipe(r), m.prompt);
+        return;
+      }
+      case "fix":
+        await this.fix(m.key);
+        return;
+      case "action": {
+        const a = this.actions.get(m.id);
+        if (!a) return;
+        if (a.edit) await vscode.workspace.applyEdit(a.edit);
+        if (a.command) await vscode.commands.executeCommand(a.command.command, ...(a.command.arguments ?? []));
+        return;
+      }
+      case "goto":
+        if (path.resolve(m.file) === this.document.uri.fsPath || m.line !== undefined) {
+          await showRaw(vscode.Uri.file(m.file), m.line);
+        } else {
+          // Another justfile: open it in its own structured view.
+          await vscode.commands.executeCommand("vscode.openWith", vscode.Uri.file(m.file), VIEW_TYPE);
+        }
+        return;
+      case "install": {
+        const s = this.plugins.find(m.extension, m.id);
+        if (s) {
+          await this.plugins.install(s);
+          await this.plugins.lint(this.document.uri);
+        }
+        return;
+      }
+    }
+  }
+
+  /** Apply the safe fixes of one recipe, or of every recipe, skipping ones that overlap. */
+  private async fix(key?: string): Promise<void> {
+    const recipes = key ? [this.findRecipe(key)].filter((r): r is RecipeView => !!r) : this.everyRecipe();
+    const topLevel = key ? [] : this.model?.topLevel ?? [];
+    const diagIds = [...recipes.flatMap((r) => r.lines), ...topLevel].flatMap((l) => l.diags.map((d) => d.id));
+    const edit = new vscode.WorkspaceEdit();
+    const taken = new Map<string, vscode.Range[]>();
+    let applied = 0;
+    for (const id of diagIds) {
+      const view = (this.actionsByDiag.get(id) ?? []).find((a) => a.preferred);
+      const action = view && this.actions.get(view.id);
+      if (!action?.edit) continue;
+      const entries = action.edit.entries();
+      const overlaps = entries.some(([uri, edits]) =>
+        edits.some((e) => (taken.get(uri.toString()) ?? []).some((r) => clash(r, e.range))),
+      );
+      if (overlaps) continue;
+      for (const [uri, edits] of entries) {
+        const list = taken.get(uri.toString()) ?? [];
+        for (const e of edits) {
+          edit.replace(uri, e.range, e.newText);
+          list.push(e.range);
+        }
+        taken.set(uri.toString(), list);
+      }
+      applied++;
+    }
+    if (!applied) {
+      void vscode.window.showInformationMessage("No safe fixes to apply.");
+      return;
+    }
+    await vscode.workspace.applyEdit(edit);
+  }
+
+  private html(): string {
+    const webview = this.panel.webview;
+    const media = (f: string) => webview.asWebviewUri(vscode.Uri.joinPath(this.extensionUri, "media", f));
+    const nonce = [...Array(32)].map(() => Math.floor(Math.random() * 36).toString(36)).join("");
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; font-src ${webview.cspSource}; script-src 'nonce-${nonce}';">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link href="${media("codicons/codicon.css")}" rel="stylesheet">
+<link href="${media("structured.css")}" rel="stylesheet">
+<title>${path.basename(this.document.uri.fsPath)}</title>
+</head>
+<body>
+<div id="app"><p class="loading">Reading ${escapeHtml(path.basename(this.document.uri.fsPath))}…</p></div>
+<script nonce="${nonce}" src="${media("structured.js")}"></script>
+</body>
+</html>`;
+  }
+
+  dispose(): void {
+    clearTimeout(this.timer);
+    this.disposables.forEach((d) => d.dispose());
+  }
+}
+
+/** Whether two edits' ranges cannot both be applied: they overlap, or insert at one place. */
+export function clash(a: vscode.Range, b: vscode.Range): boolean {
+  if (a.isEmpty && b.isEmpty) return a.start.isEqual(b.start);
+  return !(a.end.isBeforeOrEqual(b.start) || b.end.isBeforeOrEqual(a.start));
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}
+
+export class StructuredEditor implements vscode.CustomTextEditorProvider {
+  private readonly views = new Set<View>();
+
+  constructor(
+    private readonly context: vscode.ExtensionContext,
+    private readonly plugins: Plugins,
+  ) {}
+
+  resolveCustomTextEditor(document: vscode.TextDocument, panel: vscode.WebviewPanel): void {
+    const view = new View(document, panel, this.context.extensionUri, this.plugins);
+    this.views.add(view);
+    panel.onDidDispose(() => {
+      view.dispose();
+      this.views.delete(view);
+    });
+  }
+
+  refreshAll(): void {
+    this.views.forEach((v) => v.refresh());
+  }
+}

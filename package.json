@@ -1,7 +1,7 @@
 {
   "name": "just-lint",
   "displayName": "just-lint",
-  "description": "Browse, group and run your justfile recipes, and lint their shell code with just-shellcheck",
+  "description": "See your justfile as recipes, modules and imports, run them, and lint each recipe with the linter plugin for its language",
   "version": "0.1.0",
   "publisher": "gregoryraymond",
   "license": "MIT OR Apache-2.0",
@@ -93,7 +93,7 @@
       },
       {
         "command": "justLint.installLinter",
-        "title": "Install Shell Linting (just-shellcheck)",
+        "title": "Set Up a Linter Plugin...",
         "category": "just-lint",
         "icon": "$(cloud-download)"
       },
@@ -102,6 +102,20 @@
         "title": "Lint Justfile",
         "category": "just-lint",
         "icon": "$(checklist)"
+      },
+      {
+        "command": "justLint.showRaw",
+        "title": "Show Raw Justfile",
+        "category": "just-lint",
+        "icon": "$(code)",
+        "enablement": "activeCustomEditorId == justLint.structured"
+      },
+      {
+        "command": "justLint.showStructured",
+        "title": "Show Structured Justfile",
+        "category": "just-lint",
+        "icon": "$(list-tree)",
+        "enablement": "activeCustomEditorId != justLint.structured"
       }
     ],
     "menus": {
@@ -162,6 +176,26 @@
         {
           "command": "justLint.lintJustfile",
           "when": "false"
+        },
+        {
+          "command": "justLint.showRaw",
+          "when": "activeCustomEditorId == justLint.structured"
+        },
+        {
+          "command": "justLint.showStructured",
+          "when": "activeCustomEditorId != justLint.structured && (resourceFilename =~ /^(\\.?[jJ]ustfile|JUSTFILE|.*\\.just)$/ || resourceLangId == just)"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "justLint.showRaw",
+          "when": "activeCustomEditorId == justLint.structured || (resourceFilename =~ /^(\\.?[jJ]ustfile|JUSTFILE|.*\\.just)$/ || resourceLangId == just)",
+          "group": "navigation@-2"
+        },
+        {
+          "command": "justLint.showStructured",
+          "when": "activeCustomEditorId == justLint.structured || (resourceFilename =~ /^(\\.?[jJ]ustfile|JUSTFILE|.*\\.just)$/ || resourceLangId == just)",
+          "group": "navigation@-1"
         }
       ]
     },
@@ -207,20 +241,46 @@
         "justLint.promptToInstallLinter": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Offer to install `just-shellcheck` when a workspace has justfiles and it is not installed."
+          "markdownDescription": "Offer, once per linter plugin, to set up a linter plugin (such as ShellCheck) that is installed but not ready, when a workspace has justfiles."
         }
       }
-    }
+    },
+    "customEditors": [
+      {
+        "viewType": "justLint.structured",
+        "displayName": "Justfile (Structured)",
+        "priority": "default",
+        "selector": [
+          {
+            "filenamePattern": "justfile"
+          },
+          {
+            "filenamePattern": "Justfile"
+          },
+          {
+            "filenamePattern": "JUSTFILE"
+          },
+          {
+            "filenamePattern": ".justfile"
+          },
+          {
+            "filenamePattern": "*.just"
+          }
+        ]
+      }
+    ]
   },
   "scripts": {
-    "compile": "tsc -p ./",
+    "compile": "node scripts/copy-codicons.js && tsc -p ./",
     "watch": "tsc -watch -p ./",
-    "test": "tsc -p ./ && node --test \"out/test/*.test.js\"",
+    "test": "npm run compile && node --test \"out/test/*.test.js\"",
+    "vscode:prepublish": "npm run compile",
     "package": "vsce package"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
     "@types/vscode": "^1.85.0",
+    "@vscode/codicons": "^0.0.46-24",
     "@vscode/vsce": "^3.0.0",
     "typescript": "^5.4.0"
   }

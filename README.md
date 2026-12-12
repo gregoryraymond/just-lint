@@ -1,11 +1,44 @@
 # just-lint
 
-A VS Code extension for [just](https://github.com/casey/just): see every
-recipe in your justfiles, grouped the way `just --list` groups them, run them
-with their arguments, and lint their shell code with
-[just-shellcheck](https://github.com/gregoryraymond/just-shellcheck).
+A VS Code extension for [just](https://github.com/casey/just). It opens
+justfiles in a structured view: recipes, modules and imports as panels you
+can expand, each with a tick, warning or error from its linter. It also lists
+every recipe in the workspace and runs recipes with their arguments. Linting
+comes from **linter plugins**, one VS Code extension per language;
+[just-shellcheck](https://github.com/gregoryraymond/just-shellcheck) is the
+plugin for shell recipes.
 
 ## Features
+
+**Structured view.** A justfile opens in the structured view:
+
+- each recipe is a panel, collapsed at first, showing its name, parameters,
+  doc comment, groups, aliases, language and a status icon:
+  - tick: linted, no problems;
+  - warning or error: problems found;
+  - grey circle: not linted (no plugin for its language, or the plugin is not
+    set up);
+- the panel buttons run the recipe (▶), run it with arguments, apply its
+  safe fixes (**Fix**), and go to it in the text;
+- an expanded panel shows the recipe's code with line numbers. Each problem
+  is underlined and explained under its line, with its quick fixes
+  ("Fix: ...", "Disable ... for this line") as buttons;
+- `mod` modules are sections listing all the recipes they give
+  (`just tools ...`), collapsible, with an **Open file** button that opens the
+  module's file in its own structured view. `import`ed files are sections
+  too, and modules can nest;
+- problems outside any recipe (settings, assignments) are listed under
+  *Outside recipes*;
+- the header shows the overall status, **Fix all**, Expand/Collapse all, and
+  the linter plugins this justfile uses, with an install button for any that
+  is not set up;
+- the **Raw | Structured** toggle at the top right (and the `$(code)` /
+  `$(list-tree)` buttons in the editor title) switches between the text
+  editor and the structured view.
+
+The structured view is read-only: edit in the raw view and the structured
+one follows as you type (recipe names, docs and parameters update when you
+save, because they come from `just --dump`).
 
 **Recipes view.** The *Just* icon in the activity bar shows every justfile
 in the workspace:
@@ -40,47 +73,83 @@ appear under **Terminal → Run Task → just**, and you can define them in
 }
 ```
 
-**Shell linting.** See [below](#shell-linting): one click installs
-just-shellcheck, and you choose how it gets ShellCheck.
+**Linting.** See [Linter plugins](#linter-plugins).
 
-## Shell linting
+## Linter plugins
+
+just runs recipes in many languages: `sh` by default, whatever
+`set shell` names, the program in a `#!` line, or `[script('python3')]`.
+just-lint works out each recipe's language the way just does, and gives the
+recipe to the linter plugin for that language. Recipes in a language no
+plugin covers show a grey circle, and the header lists those languages.
+
+A linter plugin is any VS Code extension that declares
+`contributes.justLinters` in its `package.json`. just-lint finds plugins as
+extensions are installed and removed.
+
+### ShellCheck (the just-shellcheck extension)
 
 just-lint depends on the
 [just-shellcheck extension](https://github.com/gregoryraymond/just-shellcheck/tree/main/editors/vscode),
-which VS Code installs with it. That extension does the linting: ShellCheck's
-findings and just-specific lints on your recipes, with quick fixes. It runs
-the `just-shellcheck` program, and just-lint gets that program working:
+so VS Code installs it too. It lints `sh`, `bash`, `dash`, `ksh` and
+`busybox` recipes: ShellCheck's findings plus just-specific lints, with
+quick fixes. It needs the `just-shellcheck` program. When the program is
+missing, just-lint shows an **Install just-shellcheck** button (Recipes view,
+structured view header, or *just-lint: Set Up a Linter Plugin*). The plugin
+then explains the choice:
 
-- **Install shell linting** at the top of the Recipes view (or the title bar
-  button, or the command *just-lint: Install Shell Linting*) installs
-  `just-shellcheck` with Rust's `cargo`, in a terminal you can watch. Without
-  `cargo` you are pointed to [rustup.rs](https://rustup.rs).
-- You choose how just-shellcheck gets **ShellCheck**, which does the shell
-  checks:
+| | Standard (recommended) | ShellCheck built in |
+|---|---|---|
+| What runs | the `shellcheck` program | ShellCheck linked into just-shellcheck (`--features embedded`) |
+| Install time | a few minutes | 10-30 minutes the first time |
+| Also needs | `shellcheck`, which it offers to install with your package manager | GHC and cabal at build time (about 2-3 GB, from ghcup) |
+| Afterwards | keep `shellcheck` installed | nothing else |
 
-  | | Standard (recommended) | ShellCheck built in |
-  |---|---|---|
-  | What runs | the `shellcheck` program | ShellCheck linked into just-shellcheck (`--features embedded`) |
-  | Install time | a few minutes | 10-30 minutes the first time |
-  | Also needs | `shellcheck`, which just-lint offers to install with your package manager (`brew`, `winget`, `scoop`, `choco`, `apt-get`, `dnf`, `pacman`, `zypper`, `apk`) | GHC and cabal at build time (about 2-3 GB, from [ghcup](https://www.haskell.org/ghcup/)); ShellCheck and about 40 Haskell packages are compiled |
-  | Afterwards | keep `shellcheck` installed and up to date | nothing else to install |
-  | Platforms | everywhere ShellCheck runs | tested on Linux |
+Both choices install with `cargo install`, in a terminal you can watch. No
+binaries ship with either extension. Planned: prebuilt releases with
+ShellCheck built in, installed with cargo-binstall.
 
-  Either way every command is shown before it runs, and nothing is
-  downloaded except by cargo and your package manager: no binaries ship with
-  the extension.
-- Once it works, just-lint says so (`Shell linting is on: ShellCheck 0.10.0
-  (built in)`) and lints the open justfile straight away. If
-  just-shellcheck is installed but cannot find ShellCheck, only its own just
-  lints run; the Recipes view says so and offers to install ShellCheck.
+### Writing a linter plugin
 
-just-lint checks this with `just-shellcheck --print-backend`, using the
-just-shellcheck extension's `justShellcheck.executablePath` and
-`justShellcheck.shellcheckPath` settings.
+Add this to your extension's `package.json`:
 
-Planned: prebuilt just-shellcheck releases with ShellCheck built in,
-installed with [cargo-binstall](https://github.com/cargo-bins/cargo-binstall),
-so the built-in option no longer needs the Haskell toolchain.
+```json
+"contributes": {
+  "justLinters": [
+    {
+      "id": "ruff",
+      "name": "Ruff",
+      "description": "Lints Python recipes",
+      "languages": ["python"],
+      "diagnosticSources": ["ruff"],
+      "commands": {
+        "status": "myExt.justStatus",
+        "install": "myExt.justInstall",
+        "lint": "myExt.justLint"
+      }
+    }
+  ]
+}
+```
+
+- `languages`: the languages whose recipes you lint. The names are the
+  interpreter, normalised: `sh`, `bash`, `zsh`, `fish`, `python` (for
+  `python3`, `python3.12`), `node` (for `nodejs`), `powershell` (for `pwsh`),
+  `nushell`, `ruby`, `perl`, `r` and so on.
+- `commands.status` returns
+  `{ state: "ready" | "partial" | "missing", summary, version?, installLabel? }`:
+  - `ready`: linting works;
+  - `partial`: some checks run (for example, a tool is missing);
+  - `missing`: nothing runs. `installLabel` is the install button's text.
+- `commands.install` sets up what is missing. Explain the choice and its
+  cost, ask before running anything, then return the new status.
+- `commands.lint` takes a document URI and lints it now.
+- Publish diagnostics on justfiles (and `.just` files) as usual, with
+  `vscode.languages.createDiagnosticCollection`. Lint documents as they
+  open (`onDidOpenTextDocument`), because the structured view opens
+  imported and module files without showing them. Offer fixes as quick
+  fixes on those diagnostics. Mark safe fixes `isPreferred`: they are what
+  **Fix** and **Fix all** apply.
 
 ## Requirements
 
@@ -88,7 +157,7 @@ so the built-in option no longer needs the Haskell toolchain.
   `justLint.justPath`).
 - For shell linting: Rust's `cargo`, to install just-shellcheck once, and
   either the `shellcheck` program or GHC and cabal (see
-  [Shell linting](#shell-linting)).
+  [ShellCheck](#shellcheck-the-just-shellcheck-extension)).
 
 ## Settings
 
@@ -96,11 +165,11 @@ so the built-in option no longer needs the Haskell toolchain.
 |---|---|---|
 | `justLint.justPath` | `just` | The `just` executable. |
 | `justLint.showPrivate` | `false` | Show private recipes. |
-| `justLint.promptToInstallLinter` | `true` | Offer to install just-shellcheck when it is missing. |
+| `justLint.promptToInstallLinter` | `true` | Offer, once per plugin, to set up a linter plugin that is not ready. |
 
-Linting itself is configured by the just-shellcheck extension's
-`justShellcheck.*` settings; just-lint uses `justShellcheck.executablePath` to
-check whether just-shellcheck is installed.
+Each linter plugin has its own settings (`justShellcheck.*` for ShellCheck).
+To open justfiles as text by default, use *Reopen Editor With... → Configure
+default editor* or `workbench.editorAssociations`.
 
 ## Development
 
@@ -110,10 +179,22 @@ npm test          # compiles, then runs the tests (some run real `just`)
 npx vsce package  # builds just-lint-<version>.vsix
 ```
 
-The recipe tree, argument handling and source lookup are in `src/model.ts`,
-with no VS Code APIs, and are tested against real `just` output in
-`test/model.test.ts` (set `JUST_LINT_REQUIRE_JUST=1` to fail rather than skip
-when `just` is missing, as CI does). `src/extension.ts` is the VS Code side.
+These files use no VS Code APIs and are tested, some against real `just`
+output (set `JUST_LINT_REQUIRE_JUST=1` to fail rather than skip when `just`
+is missing, as CI does):
+
+- `src/model.ts`: the recipe tree and arguments;
+- `src/structure.ts`: recipe blocks, `mod` and `import` lines in the source;
+- `src/linters.ts`: the plugin contract and recipe languages;
+- `src/view.ts`: the structured view's model.
+
+These use VS Code:
+
+- `src/plugins.ts`: the plugin host;
+- `src/structured.ts`: the structured editor;
+- `src/extension.ts`: the Recipes view, tasks and commands.
+
+`media/structured.js` draws the structured view.
 
 Releases: bump `version` in `package.json`, add a `CHANGELOG.md` entry, and
 push a `v<version>` tag; the Publish workflow tests and publishes it (it needs
@@ -122,3 +203,7 @@ a `VSCE_PAT` repository secret).
 ## License
 
 MIT OR Apache-2.0
+
+The structured view uses [Codicons](https://github.com/microsoft/vscode-codicons)
+(© Microsoft, font licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
