@@ -47,6 +47,10 @@ export interface HostOptions {
   linter?: LinterStatus;
   width?: number;
   height?: number;
+  /** VS Code's UI and editor font size, in px (default 13). */
+  fontSize?: number;
+  /** Report every file as unsaved. */
+  unsaved?: boolean;
   /** Answer the view's messages before the host does (return true to stop there). */
   on?: (host: Host, m: any) => Promise<boolean | void> | boolean | void;
 }
@@ -106,7 +110,7 @@ export class Host {
       `<!DOCTYPE html><html><head><meta charset="utf-8">
 <link rel="stylesheet" href="file://${media}/codicons/codicon.css">
 <link rel="stylesheet" href="file://${media}/structured.css">
-<style>:root{--vscode-font-family:sans-serif;--vscode-font-size:13px;--vscode-editor-font-family:monospace;--vscode-editor-font-size:13px;--vscode-editor-background:#1e1e1e;--vscode-foreground:#ccc;--vscode-editor-foreground:#ccc;--vscode-button-background:#0e639c;--vscode-button-foreground:#fff}</style>
+<style>:root{--vscode-font-family:sans-serif;--vscode-font-size:${this.options.fontSize ?? 13}px;--vscode-editor-font-family:monospace;--vscode-editor-font-size:${this.options.fontSize ?? 13}px;--vscode-editor-background:#1e1e1e;--vscode-foreground:#ccc;--vscode-editor-foreground:#ccc;--vscode-button-background:#0e639c;--vscode-button-foreground:#fff}</style>
 </head><body class="vscode-dark"><div id="app"></div><script src="file://${media}/dist/structured.js"></script></body></html>`,
     );
     await this.page.goto(`file://${html}`);
@@ -174,7 +178,7 @@ export class Host {
       actions: (id) => (this.options.actions?.(this.diagIds.get(id) ?? "") ?? []).map((a) => ({ ...a, id: `${id}/${n++}` })),
     });
     const versions = Object.fromEntries([...this.docs].map(([p, d]) => [p, d.version]));
-    return { type: "render", view, versions, unsaved: [] };
+    return { type: "render", view, versions, unsaved: this.options.unsaved ? Object.keys(versions) : [] };
   }
 
   async render(): Promise<void> {

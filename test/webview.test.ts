@@ -294,44 +294,6 @@ check(
   { width: 420 },
 );
 
-for (const width of [320, 420, 600, 900]) {
-  check(
-    `heads at ${width}px: nothing overflows, names stay on one line, buttons keep their size`,
-    async (h) => {
-      // Open the sections so their heads and their recipes' heads are drawn.
-      for (const head of await h.page.locator(".section-head[aria-expanded=false]").all()) await head.click();
-      await h.page.locator(".section .panel").first().waitFor();
-      const problems = await h.page.evaluate(() => {
-        const found: string[] = [];
-        for (const head of Array.from(document.querySelectorAll<HTMLElement>(".panel-head, .section-head"))) {
-          const box = head.getBoundingClientRect();
-          const name = head.querySelector<HTMLElement>(".name");
-          const label = name?.textContent ?? "?";
-          if (head.scrollWidth > head.clientWidth + 1) found.push(`${label}: head overflows by ${head.scrollWidth - head.clientWidth}px`);
-          for (const child of Array.from(head.children) as HTMLElement[]) {
-            const r = child.getBoundingClientRect();
-            if (r.width && (r.left < box.left - 1 || r.right > box.right + 1)) found.push(`${label}: ${child.className} sticks out`);
-          }
-          if (name) {
-            const line = parseFloat(getComputedStyle(name).lineHeight) || 20;
-            if (name.getBoundingClientRect().height > line * 1.5) found.push(`${label}: name wraps`);
-          }
-          for (const btn of Array.from(head.querySelectorAll<HTMLElement>(".panel-actions .btn"))) {
-            if (btn.scrollWidth > btn.clientWidth + 1 || btn.getBoundingClientRect().height > 40) found.push(`${label}: button "${btn.title}" is squashed`);
-          }
-        }
-        const page = document.documentElement.scrollWidth - document.documentElement.clientWidth;
-        if (page > 1) found.push(`page scrolls sideways by ${page}px`);
-        const toolbar = document.querySelector(".toolbar")!.getBoundingClientRect();
-        if (toolbar.right > document.documentElement.clientWidth + 1) found.push("toolbar sticks out");
-        return found;
-      });
-      assert.deepEqual(problems, []);
-    },
-    { width },
-  );
-}
-
 check(
   "a linter that is not set up: grey statuses and its install button",
   async (h) => {

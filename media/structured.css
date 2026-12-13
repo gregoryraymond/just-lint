@@ -14,6 +14,10 @@ body {
   background: var(--vscode-editor-background);
   font-family: var(--vscode-font-family);
   font-size: var(--vscode-font-size);
+  /* Breakpoints below are container queries in em: they follow the view's
+     width and VS Code's font size, so a larger font switches layouts
+     sooner. (At 13px, 43em is 560px, 29em is 377px and 23em is 300px.) */
+  container-type: inline-size;
 }
 
 main {
@@ -68,6 +72,36 @@ main {
   font-size: 1.1em;
 }
 
+/* The title takes what the tools leave; its name and counts truncate
+   rather than wrap. */
+.toolbar .title {
+  flex: 1 1 auto;
+}
+
+.toolbar .title > * {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.toolbar .title > .name,
+.toolbar .title > .counts {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.toolbar .title > .counts {
+  flex-shrink: 10;
+}
+
+/* In a short window a sticky toolbar would cover the content. */
+@media (max-height: 480px) {
+  .toolbar {
+    position: static;
+  }
+}
+
 .toggle {
   display: inline-flex;
   margin-left: 0.5rem;
@@ -107,7 +141,12 @@ main {
 
 .plugin {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
   gap: 0.4rem;
   padding: 0.25rem 0.5rem;
   border: 1px solid var(--border);
@@ -116,6 +155,11 @@ main {
 
 .plugin .name {
   font-weight: 600;
+  min-width: 0;
+  max-width: calc(100% - 16px - 0.4rem);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .plugin-ready > .codicon {
@@ -296,8 +340,16 @@ button.chip:hover {
   font-weight: 600;
 }
 
-/* Heads stay on one line: the name and the buttons keep their size, and
-   the secondary text gives way first, ending in an ellipsis. */
+/* Heads: the name and the badges and buttons keep their size, and wrap to
+   a second row when they do not fit, so a name is cut only when it is
+   wider than the view. Secondary text only fills the space left on its
+   row, ending in an ellipsis, so it never forces a wrap. */
+.panel-head,
+.section-head {
+  flex-wrap: wrap;
+  row-gap: 0.1rem;
+}
+
 .panel-head > *,
 .section-head > * {
   flex-shrink: 0;
@@ -308,16 +360,24 @@ button.chip:hover {
 .section-head > .name {
   flex-shrink: 1;
   min-width: 3ch;
-  max-width: max-content;
+  /* At most the row less the icons before it, so a long name stays beside
+     its chevron and status and is cut there, rather than taking a row of
+     its own. (Codicons are 16px; the gaps are at most 0.45rem.) */
+  max-width: calc(100% - 2 * (16px + 0.45rem) - 2px);
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.section-head > .name {
+  max-width: calc(100% - 3 * (16px + 0.45rem) - 2px);
 }
 
 .panel-head > .signature,
 .panel-head > .aliases,
 .section-head > .hint,
 .section-head > .subtitle {
-  flex-shrink: 100;
+  flex: 1000 1 0;
+  max-width: max-content;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -331,7 +391,7 @@ button.chip:hover {
 .panel-head > .doc,
 .section-head > .doc,
 .doc {
-  flex: 1 1000;
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -341,14 +401,18 @@ button.chip:hover {
 
 .panel-actions {
   display: flex;
+  flex-shrink: 1;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 0.15rem;
+  min-width: 0;
   margin-left: auto;
 }
 
-/* Narrow views (the webview is as wide as its editor group): icon-only buttons (the tooltip keeps the label) and fewer
+/* Narrow views: icon-only buttons (the tooltip keeps the label) and fewer
    details, so nothing scrolls sideways. */
-@media (max-width: 560px) {
+@container (max-width: 43em) {
   .toolbar .tools .btn:not(.primary) > span:not(.codicon),
   .panel-actions .btn:not(.primary) > span:not(.codicon) {
     display: none;
@@ -364,7 +428,10 @@ button.chip:hover {
   }
 }
 
-@media (max-width: 380px) {
+@container (max-width: 29em) {
+  .toolbar .title > .counts {
+    display: none;
+  }
   .seg > span:not(.codicon) {
     display: none;
   }
@@ -537,9 +604,20 @@ body.vscode-light .tok-builtin {
 
 .diag-message {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   flex-wrap: wrap;
   gap: 0.4rem;
+}
+
+.diag-message > .codicon {
+  align-self: flex-start;
+  margin-top: 0.1em;
+}
+
+/* The message keeps to the icon's right and wraps there. */
+.diag-message > .diag-text {
+  flex: 1 1 8em;
+  min-width: 0;
 }
 
 .diag-help {
@@ -567,4 +645,87 @@ body.vscode-light .tok-builtin {
 .diag-actions .btn {
   white-space: normal;
   text-align: left;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+/* ---- very narrow views ---- */
+
+@container (max-width: 29em) {
+  /* Less padding and indentation, so the content keeps the width. */
+  main {
+    padding: 0.35rem 0.4rem;
+  }
+  .toolbar {
+    padding: 0.4rem 0.5rem;
+    gap: 0.5rem;
+  }
+  .plugins {
+    padding: 0.4rem 0.4rem 0;
+  }
+  .section-body {
+    padding: 0 0.3rem 0.25rem 0.5rem;
+  }
+  .panel-body {
+    padding: 0.2rem 0.3rem 0.4rem;
+  }
+  .panel-head,
+  .section-head {
+    gap: 0.3rem;
+    padding: 0.3rem 0.35rem;
+  }
+  .cm-editor .cm-lineNumbers .cm-gutterElement {
+    min-width: 2ch !important;
+    padding: 0 0.4em 0 0.15em !important;
+  }
+  .code.raw .cm-status-gutter .cm-gutterElement {
+    width: 1.2em;
+  }
+  .diag-body {
+    margin-right: 0.2rem;
+    padding: 0.25rem 0.4rem;
+  }
+  /* Fixes take the whole width rather than a narrow column each. */
+  .diag-actions .btn {
+    flex: 1 1 100%;
+  }
+}
+
+@container (max-width: 29em) {
+  /* Its kind icon is hidden here. */
+  .section-head > .name {
+    max-width: calc(100% - 2 * (16px + 0.45rem) - 2px);
+  }
+  /* "Create file" and the status already say so. */
+  .panel-actions .chip.missing:has(+ .btn) {
+    display: none;
+  }
+}
+
+@container (max-width: 23em) {
+  .toolbar .title {
+    flex-basis: 100%;
+    flex-wrap: wrap;
+    row-gap: 0.2rem;
+  }
+  /* The fix titles say what they do; the icons would hold the code wider
+     than the view. */
+  .diag-actions .btn > .codicon {
+    display: none;
+  }
+  .diag-body {
+    padding: 0.2rem 0.3rem;
+  }
+}
+
+/* Nothing in a problem block may hold the code wider than the view. */
+.diag-body,
+.diag-message > *,
+.diag-actions .btn {
+  min-width: 0;
+}
+
+.diag-message > .chip.code {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }

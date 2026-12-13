@@ -142,7 +142,7 @@ const nonce = document.currentScript ? /** @type {HTMLScriptElement} */ (documen
           "div",
           { class: "diag-message" },
           icon(SEVERITY_ICON[d.severity], `sev-${d.severity}`),
-          h("span", {}, d.message),
+          h("span", { class: "diag-text" }, d.message),
           d.code ? h("span", { class: "chip code" }, d.code) : null,
         ),
         d.help ? h("div", { class: "diag-help" }, `help: ${d.help}`) : null,
@@ -430,8 +430,8 @@ const nonce = document.currentScript ? /** @type {HTMLScriptElement} */ (documen
         "div",
         { class: "title" },
         statusIcon(v.status, statusTitle(v.status, v.counts, notLinted)),
-        h("span", { class: "name" }, v.title),
-        v.counts.errors + v.counts.warnings + v.counts.infos ? h("span", { class: "muted" }, countsText(v.counts)) : null,
+        h("span", { class: "name", title: v.title }, v.title),
+        v.counts.errors + v.counts.warnings + v.counts.infos ? h("span", { class: "muted counts", title: countsText(v.counts) }, countsText(v.counts)) : null,
         v.dirty || unsaved.length
           ? h(
               "span",

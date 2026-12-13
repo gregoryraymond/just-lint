@@ -202,7 +202,9 @@ npx vsce package  # builds just-lint-<version>.vsix
 (`test/webview.test.ts`). They load the real webview in headless Chromium
 with a stand-in for the extension, then type, click, re-render and resize it:
 edits and cursors surviving crossed renders, every button's message, the
-keyboard, reloads, and layouts from 320px to 900px wide. Chromium comes from
+keyboard and reloads. `test/layout.test.ts` sweeps both views from 160px to
+2560px wide, in short windows, and at 10px to 24px fonts, and fails on
+anything that overflows, wraps where it should not, or cuts a name short. Chromium comes from
 Playwright's cache or a system Chrome; point `CHROMIUM_PATH` at another one.
 Without a browser they are skipped, unless `JUST_LINT_REQUIRE_BROWSER=1`.
 
