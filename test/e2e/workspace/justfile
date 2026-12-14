@@ -1,4 +1,5 @@
 mod tools
+import 'common.just'
 
 # Build the project
 build:
@@ -15,6 +16,10 @@ clean:
 # Writes a marker file
 mark:
     touch ran-mark.txt
+
+# Writes a word to a file
+write word:
+    echo {{word}} > written.txt
 
 # Says whether this is CI
 check:

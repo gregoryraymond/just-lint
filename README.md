@@ -211,8 +211,11 @@ Without a browser they are skipped, unless `JUST_LINT_REQUIRE_BROWSER=1`.
 `npm run test:e2e` runs the end-to-end test. It downloads VS Code, loads
 just-lint and the just-shellcheck extension, and drives them with
 Playwright: it opens a justfile, waits for real just-shellcheck findings,
-then applies a fix, undoes it, edits and saves, uses the raw view, runs a
-recipe and adds one. It needs `just`, `shellcheck`, a display (`xvfb-run -a`
+then applies a fix and undoes it, edits and saves, uses the raw view and
+the title-bar toggle, runs recipes (with arguments too), types in a text
+editor beside the view, edits an imported file, adds a recipe and a module,
+creates a missing module's file, applies Fix all, and checks the install
+button when just-shellcheck is missing. It needs `just`, `shellcheck`, a display (`xvfb-run -a`
 on Linux), and a just-shellcheck checkout next to this one (or in
 `JUST_SHELLCHECK_REPO`) that is built (`cargo build`) with its extension
 compiled (`npm ci && npm run compile` in `editors/vscode`).
