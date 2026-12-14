@@ -22,3 +22,6 @@
 - The just-shellcheck extension (a dependency) is the shell plugin. Its
   Install button explains the standard and built-in ShellCheck installs
   and their costs before anything runs.
+- The structured view fits any editor size: panels, toolbars and problems
+  wrap or shorten to fit narrow, short or zoomed views, following VS Code's
+  font size.

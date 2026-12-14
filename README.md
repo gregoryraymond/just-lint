@@ -240,9 +240,15 @@ These use VS Code:
 `webview/structured.js` draws the structured view and `webview/editor.js` is
 its editor. Both are bundled with CodeMirror into `media/dist/` at compile.
 
-Releases: bump `version` in `package.json`, add a `CHANGELOG.md` entry, and
-push a `v<version>` tag; the Publish workflow tests and publishes it (it needs
-a `VSCE_PAT` repository secret).
+### Releasing
+
+1. Publish the just-shellcheck extension first: just-lint depends on it, and
+   a marketplace refuses an extension whose dependency it does not have.
+2. Bump `version` in `package.json` and add a `CHANGELOG.md` entry.
+3. Push a `v<version>` tag. The Publish workflow tests it, makes a GitHub
+   release with the `.vsix`, and publishes to the Visual Studio Marketplace
+   (with a `VSCE_PAT` repository secret) and Open VSX (with `OVSX_PAT`). A
+   marketplace whose secret is missing is skipped with a warning.
 
 ## License
 

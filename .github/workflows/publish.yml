@@ -1,15 +1,28 @@
 name: Publish
 
-# Push a tag like v0.1.0 to publish that version to the VS Code Marketplace.
-# Needs a VSCE_PAT repository secret: a Marketplace personal access token for
-# the `gregoryraymond` publisher.
+# Push a tag like v0.1.0, matching package.json's version, to release that
+# version: a GitHub release with the .vsix, the Visual Studio Marketplace
+# (needs the VSCE_PAT secret, a token for the `gregoryraymond` publisher) and
+# Open VSX (needs OVSX_PAT). Each marketplace is skipped, with a warning,
+# when its secret is not set.
+#
+# just-lint depends on the just-shellcheck extension, so publish that first:
+# a marketplace step stops if just-shellcheck is not there yet.
 on:
   push:
     tags: ["v*"]
 
+permissions:
+  contents: read
+
 jobs:
   publish:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VSCE_PAT: ${{ secrets.VSCE_PAT }}
+      OVSX_PAT: ${{ secrets.OVSX_PAT }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -20,11 +33,38 @@ jobs:
         with:
           tool: just
       - run: npm ci --no-audit --no-fund
+      - name: Check the tag matches package.json
+        run: test "v$(node -p 'require("./package.json").version')" = "$GITHUB_REF_NAME"
       - run: npm test
         env:
           JUST_LINT_REQUIRE_JUST: "1"
-      - name: Check the tag matches package.json
-        run: test "v$(node -p 'require(\"./package.json\").version')" = "$GITHUB_REF_NAME"
-      - run: npx vsce publish --no-dependencies
+          JUST_LINT_REQUIRE_BROWSER: "1"
+          CHROMIUM_PATH: /usr/bin/google-chrome
+      - name: Package
+        run: npx vsce package --no-dependencies -o "just-lint-${GITHUB_REF_NAME#v}.vsix"
+      - name: GitHub release with the extension
         env:
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" just-lint-*.vsix --verify-tag --title "just-lint ${GITHUB_REF_NAME#v}" --generate-notes
+      - name: Visual Studio Marketplace
+        run: |
+          if [ -z "$VSCE_PAT" ]; then
+            echo "::warning::VSCE_PAT is not set: just-lint was not published to the Visual Studio Marketplace"
+            exit 0
+          fi
+          if ! npx vsce show gregoryraymond.just-shellcheck >/dev/null 2>&1; then
+            echo "::error::gregoryraymond.just-shellcheck is not on the Visual Studio Marketplace yet; publish it first (it is a dependency)"
+            exit 1
+          fi
+          npx vsce publish --no-dependencies --packagePath just-lint-*.vsix
+      - name: Open VSX
+        run: |
+          if [ -z "$OVSX_PAT" ]; then
+            echo "::warning::OVSX_PAT is not set: just-lint was not published to Open VSX"
+            exit 0
+          fi
+          if ! curl -fsS -o /dev/null https://open-vsx.org/api/gregoryraymond/just-shellcheck; then
+            echo "::error::gregoryraymond.just-shellcheck is not on Open VSX yet; publish it first (it is a dependency)"
+            exit 1
+          fi
+          npx --yes ovsx publish just-lint-*.vsix --pat "$OVSX_PAT"
