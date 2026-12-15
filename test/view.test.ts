@@ -3,7 +3,7 @@ import * as assert from "node:assert/strict";
 import * as path from "node:path";
 import { linterPlugins, LinterStatus } from "../src/linters";
 import { buildModule, DumpModule } from "../src/model";
-import { ActionView, actionMatchesCode, buildView, FileInfo, filesNeeded, moduleCandidates, PlainDiag } from "../src/view";
+import { ActionView, actionMatchesCode, buildView, fileDoc, FileInfo, filesNeeded, moduleCandidates, PlainDiag } from "../src/view";
 
 const root = "/p/justfile";
 const files: Record<string, string> = {
@@ -199,4 +199,25 @@ test("quick fixes without their diagnostics go to the diagnostic their title nam
   // A longer code is not a match for a shorter one.
   assert.equal(actionMatchesCode("Disable SC20860 for this line", "SC2086", ["SC2086"]), true);
   assert.equal(actionMatchesCode("Disable SC20860 for this line", "SC2086", ["SC2086", "SC20860"]), false);
+});
+
+test("the heading runs the default recipe; a module's default does not count", () => {
+  const v = view(ready);
+  assert.deepEqual(v.defaultRecipe, { key: v.recipes[0].key, name: "build" });
+  assert.equal(view(ready, false).defaultRecipe, undefined);
+});
+
+test("the file's description is the comment at its top, unless it documents the line under it", () => {
+  const doc = (text: string) => fileDoc(text.split("\n"));
+  assert.equal(doc("# Tasks for the\n# demo project\n\nbuild:\n    true"), "Tasks for the demo project");
+  assert.equal(doc("#!/usr/bin/env just --justfile\n\n# Tasks\n"), "Tasks");
+  assert.equal(doc("# One\n#\n# Two\n\nbuild:"), "One\nTwo");
+  // Directives are not part of it.
+  assert.equal(doc("# just-shellcheck: allow(noisy-echo)\n# Tasks\n# vim: set ft=just:\n\nx:"), "Tasks");
+  // A recipe's or a module's doc, and no comment at all.
+  assert.equal(doc("# Build it\nbuild:\n    true"), undefined);
+  assert.equal(doc("# The tools\nmod tools"), undefined);
+  assert.equal(doc("set shell := ['bash', '-c']\n# Later\n\nx:"), undefined);
+  assert.equal(doc("# just-shellcheck: allow(all)\n\nx:"), undefined);
+  assert.equal(doc(files[root]), undefined);
 });

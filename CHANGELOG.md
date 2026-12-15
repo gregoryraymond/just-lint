@@ -25,3 +25,5 @@
 - The structured view fits any editor size: panels, toolbars and problems
   wrap or shorten to fit narrow, short or zoomed views, following VS Code's
   font size.
+- The structured view's header runs the default recipe (▶) and shows the
+  justfile's description, from the comment at the top of the file.

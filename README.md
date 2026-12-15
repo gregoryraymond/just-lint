@@ -40,9 +40,12 @@ plugin for shell recipes.
   and creates the module's file, as `name.just` or `name/mod.just`, with a
   starter recipe. One undo takes back both. A module or import whose file
   does not exist shows **Create file**;
-- the header shows the overall status, **Fix all**, Expand/Collapse all, and
-  the linter plugins this justfile uses, with an install button for any that
-  is not set up;
+- the header shows the overall status, a ▶ button that runs the default
+  recipe (what `just` with no arguments runs), **Fix all**, Expand/Collapse
+  all, and the linter plugins this justfile uses, with an install button for
+  any that is not set up. Under it is the justfile's description: the comment
+  at the top of the file, when a blank line separates it from what follows
+  (otherwise it is that recipe's or module's doc);
 - the **Raw | Structured** toggle at the top right (also the `$(code)` /
   `$(list-tree)` buttons in the editor title) switches to the **raw view**.
   It shows the whole file with line numbers. Problems are underlined, and

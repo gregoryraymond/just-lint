@@ -95,6 +95,22 @@ main {
   flex-shrink: 10;
 }
 
+/* The file's description: a line of its own under the title and tools, at
+   most two lines (the tooltip has the rest). */
+.toolbar .description {
+  flex: 1 1 100%;
+  order: 1;
+  margin: 0;
+  min-width: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+
 /* In a short window a sticky toolbar would cover the content. */
 @media (max-height: 480px) {
   .toolbar {
@@ -698,6 +714,20 @@ body.vscode-light .tok-builtin {
   }
   /* "Create file" and the status already say so. */
   .panel-actions .chip.missing:has(+ .btn) {
+    display: none;
+  }
+}
+
+@container (max-width: 29em) {
+  .toolbar .description {
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+  }
+}
+
+/* The title's tooltip keeps the description. */
+@container (max-width: 23em) {
+  .toolbar .description {
     display: none;
   }
 }

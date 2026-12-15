@@ -169,6 +169,10 @@ check("problems are underlined and explained, and every button sends its message
   assert.equal(h.last("fix").key, `${h.root}#clean`);
   await h.page.locator(".toolbar button", { hasText: "Fix all 1" }).click();
   assert.deepEqual(h.last("fix"), { type: "fix" });
+  await h.page.locator('.toolbar button[title="Run: just (the default recipe, build)"]').click();
+  assert.deepEqual(h.last("run"), { type: "run", key: `${h.root}#build`, prompt: false });
+  await panel(h, "clean").locator('button[title="Run: just clean"]').click();
+  assert.deepEqual(h.last("run"), { type: "run", key: `${h.root}#clean`, prompt: false });
   await panel(h, "build").locator('button[title="Run: just build"]').click();
   assert.deepEqual(h.last("run"), { type: "run", key: `${h.root}#build`, prompt: false });
   await panel(h, "build").locator('button[title="Run with arguments…"]').click();
@@ -177,6 +181,16 @@ check("problems are underlined and explained, and every button sends its message
   assert.deepEqual(h.last("goto"), { type: "goto", file: h.path("tools.just") });
   await h.page.locator('button[title="Open in the text editor"]').click();
   assert.equal(h.last("openText").type, "openText");
+});
+
+check("the heading shows the file's description, kept up to date as the top comment changes", async (h) => {
+  assert.equal(await h.page.locator(".toolbar .description").count(), 0);
+  h.change("justfile", `# Tasks for the demo\n# project\n\n${h.text()}`);
+  await h.until("the description", () => h.page.locator(".toolbar .description").count(), (n) => n === 1);
+  assert.equal(await h.page.locator(".toolbar .description").innerText(), "Tasks for the demo project");
+  // Directly above a line, the comment is that line's doc instead.
+  h.change("justfile", h.text().replace("# project\n\n", "# project\n"));
+  await h.until("no description", () => h.page.locator(".toolbar .description").count(), (n) => n === 0);
 });
 
 check("raw mode: a header's status opens its panel, and a panel's code button finds its line", async (h) => {

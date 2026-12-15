@@ -130,6 +130,10 @@ export interface PluginView {
 export interface ViewModel {
   file: string;
   title: string;
+  /** The comment at the top of the justfile, when it is not a recipe's or module's doc. */
+  doc?: string;
+  /** The recipe `just` with no arguments runs. */
+  defaultRecipe?: { key: string; name: string };
   /** `just --dump` failed: its first error line. */
   error?: string;
   /** The document has unsaved changes, so names, docs and parameters may lag. */
@@ -148,6 +152,32 @@ export interface ViewModel {
   headers: { line: number; key: string; name: string; status: Status; counts: Counts }[];
   recipes: RecipeView[];
   sections: SectionView[];
+}
+
+/**
+ * The comment block at the top of a justfile (after a `#!` line and blank
+ * lines), as the file's description. A block directly above a line is that
+ * line's doc (a recipe's or a module's) instead, so it needs a blank line or
+ * the end of the file after it. Comment lines that are directives (for
+ * just-shellcheck, ShellCheck or an editor) are left out; an empty comment
+ * line starts a new paragraph.
+ */
+export function fileDoc(lines: string[]): string | undefined {
+  let i = lines[0]?.startsWith("#!") ? 1 : 0;
+  while (i < lines.length && lines[i].trim() === "") i++;
+  const paragraphs: string[][] = [[]];
+  for (; i < lines.length && /^\s*#/.test(lines[i]); i++) {
+    const line = lines[i].trim().replace(/^#+\s?/, "").trim();
+    if (/^(just-shellcheck|shellcheck)\b|^(vim?|ex):|^-\*-/i.test(line)) continue;
+    if (line) paragraphs[paragraphs.length - 1].push(line);
+    else paragraphs.push([]);
+  }
+  if (i < lines.length && lines[i].trim() !== "") return undefined;
+  const doc = paragraphs
+    .map((p) => p.join(" "))
+    .filter((p) => p)
+    .join("\n");
+  return doc || undefined;
 }
 
 /** Where `mod name` (with an optional path) can be, as just looks for it. */
@@ -411,9 +441,12 @@ export function buildView(input: BuildInput): ViewModel {
     used: plugin.languages.some((l) => languages.has(l)),
   }));
   const uncovered = [...languages].filter((l) => !input.plugins.some((p) => p.plugin.languages.includes(l))).sort();
+  const def = everyRecipe.find((r) => r.isDefault && r.path.length === 1);
   return {
     file: input.root.path,
     title: path.basename(input.root.path),
+    doc: fileDoc(rootLines),
+    defaultRecipe: def && { key: def.key, name: def.name },
     error: input.error,
     dirty: input.dirty,
     plugins,

@@ -15,6 +15,11 @@ const skip = !browserPath();
 
 const files = {
   justfile: [
+    "# Every task for building, checking and releasing the project, from a developer's laptop to the production",
+    "# environment, with notes on what each one needs: https://example.com/a/very/long/link/that/does/not/break/anywhere",
+    "#",
+    "# A second paragraph, which the heading cuts short.",
+    "",
     "set shell := ['bash', '-uc']",
     "export TARGET_DIR := 'target/some/really/long/directory/name/that/goes/on/and/on'",
     "mod tools",

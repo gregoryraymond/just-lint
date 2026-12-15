@@ -430,7 +430,12 @@ const nonce = document.currentScript ? /** @type {HTMLScriptElement} */ (documen
         "div",
         { class: "title" },
         statusIcon(v.status, statusTitle(v.status, v.counts, notLinted)),
-        h("span", { class: "name", title: v.title }, v.title),
+        h("span", { class: "name", title: v.doc ? `${v.title}\n${v.doc}` : v.title }, v.title),
+        v.defaultRecipe
+          ? button("", "play", `Run: just (the default recipe, ${v.defaultRecipe.name})`, () =>
+              post({ type: "run", key: v.defaultRecipe.key, prompt: false }),
+            )
+          : null,
         v.counts.errors + v.counts.warnings + v.counts.infos ? h("span", { class: "muted counts", title: countsText(v.counts) }, countsText(v.counts)) : null,
         v.dirty || unsaved.length
           ? h(
@@ -457,6 +462,7 @@ const nonce = document.currentScript ? /** @type {HTMLScriptElement} */ (documen
           segment("structured", "list-tree", "Structured", "Recipes, modules and imports as panels"),
         ),
       ),
+      v.doc ? h("p", { class: "description muted", title: v.doc }, v.doc) : null,
     );
   }
 
