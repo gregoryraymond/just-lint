@@ -46,7 +46,7 @@ const file = (p: string): FileInfo | undefined =>
 
 const actions = (id: string): ActionView[] => (id === "a" ? [{ id: "fix-a", title: "Fix: quote it", preferred: true }] : []);
 
-const plugin = linterPlugins("gregoryraymond.just-shellcheck", {
+const plugin = linterPlugins("gregraymond.just-shellcheck", {
   contributes: { justLinters: [{ id: "shellcheck", name: "ShellCheck", languages: ["sh", "bash"], diagnosticSources: ["shellcheck"] }] },
 })[0];
 

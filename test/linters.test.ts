@@ -32,7 +32,7 @@ const shellcheckManifest = {
 };
 
 test("reads justLinters entries and skips malformed ones", () => {
-  const plugins = linterPlugins("gregoryraymond.just-shellcheck", shellcheckManifest);
+  const plugins = linterPlugins("gregraymond.just-shellcheck", shellcheckManifest);
   assert.equal(plugins.length, 1);
   assert.deepEqual(plugins[0].commands, {
     status: "justShellcheck.status",
@@ -46,7 +46,7 @@ test("reads justLinters entries and skips malformed ones", () => {
 test("the just-shellcheck extension's manifest is a valid plugin entry", () => {
   const manifest = path.resolve(__dirname, "../../../just-shellcheck/editors/vscode/package.json");
   if (!fs.existsSync(manifest)) return; // the other repository is not next to this one
-  const plugins = linterPlugins("gregoryraymond.just-shellcheck", JSON.parse(fs.readFileSync(manifest, "utf8")));
+  const plugins = linterPlugins("gregraymond.just-shellcheck", JSON.parse(fs.readFileSync(manifest, "utf8")));
   assert.equal(plugins.length, 1);
   assert.ok(plugins[0].languages.includes("bash"));
   assert.ok(plugins[0].commands.install && plugins[0].commands.status && plugins[0].commands.lint);

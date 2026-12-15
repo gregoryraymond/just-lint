@@ -3,7 +3,7 @@
   "displayName": "just-lint",
   "description": "See your justfile as recipes, modules and imports, run them, and lint each recipe with the linter plugin for its language",
   "version": "0.1.0",
-  "publisher": "gregoryraymond",
+  "publisher": "gregraymond",
   "license": "MIT OR Apache-2.0",
   "repository": {
     "type": "git",
@@ -26,7 +26,7 @@
   ],
   "main": "./out/src/extension.js",
   "extensionDependencies": [
-    "gregoryraymond.just-shellcheck"
+    "gregraymond.just-shellcheck"
   ],
   "activationEvents": [
     "workspaceContains:**/[jJ]ustfile",

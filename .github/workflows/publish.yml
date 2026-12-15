@@ -2,7 +2,7 @@ name: Publish
 
 # Push a tag like v0.1.0, matching package.json's version, to release that
 # version: a GitHub release with the .vsix, the Visual Studio Marketplace
-# (needs the VSCE_PAT secret, a token for the `gregoryraymond` publisher) and
+# (needs the VSCE_PAT secret, a token for the `gregraymond` publisher) and
 # Open VSX (needs OVSX_PAT). Each marketplace is skipped, with a warning,
 # when its secret is not set.
 #
@@ -52,8 +52,8 @@ jobs:
             echo "::warning::VSCE_PAT is not set: just-lint was not published to the Visual Studio Marketplace"
             exit 0
           fi
-          if ! npx vsce show gregoryraymond.just-shellcheck >/dev/null 2>&1; then
-            echo "::error::gregoryraymond.just-shellcheck is not on the Visual Studio Marketplace yet; publish it first (it is a dependency)"
+          if ! npx vsce show gregraymond.just-shellcheck >/dev/null 2>&1; then
+            echo "::error::gregraymond.just-shellcheck is not on the Visual Studio Marketplace yet; publish it first (it is a dependency)"
             exit 1
           fi
           npx vsce publish --no-dependencies --packagePath just-lint-*.vsix
@@ -63,8 +63,8 @@ jobs:
             echo "::warning::OVSX_PAT is not set: just-lint was not published to Open VSX"
             exit 0
           fi
-          if ! curl -fsS -o /dev/null https://open-vsx.org/api/gregoryraymond/just-shellcheck; then
-            echo "::error::gregoryraymond.just-shellcheck is not on Open VSX yet; publish it first (it is a dependency)"
+          if ! curl -fsS -o /dev/null https://open-vsx.org/api/gregraymond/just-shellcheck; then
+            echo "::error::gregraymond.just-shellcheck is not on Open VSX yet; publish it first (it is a dependency)"
             exit 1
           fi
           npx --yes ovsx publish just-lint-*.vsix --pat "$OVSX_PAT"
