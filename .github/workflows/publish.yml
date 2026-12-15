@@ -45,7 +45,14 @@ jobs:
       - name: GitHub release with the extension
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" just-lint-*.vsix --verify-tag --title "just-lint ${GITHUB_REF_NAME#v}" --generate-notes
+        # A release made by hand for the tag gets the file too.
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" just-lint-*.vsix --clobber
+            gh release edit "$GITHUB_REF_NAME" --title "just-lint ${GITHUB_REF_NAME#v}"
+          else
+            gh release create "$GITHUB_REF_NAME" just-lint-*.vsix --verify-tag --title "just-lint ${GITHUB_REF_NAME#v}" --generate-notes
+          fi
       - name: Visual Studio Marketplace
         run: |
           if [ -z "$VSCE_PAT" ]; then
